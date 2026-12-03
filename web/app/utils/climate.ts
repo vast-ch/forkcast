@@ -162,11 +162,19 @@ export function windSteadiness(day: DayClimate): number {
 /** Below this steadiness the wind blows from all sides: no direction to show. */
 export const STEADY = 0.4;
 
+/** The nearest of the eight compass points to a bearing (degrees clockwise from north): "SW". */
+export function compassPoint(bearing: number): string {
+  return COMPASS[Math.round((((bearing % 360) + 360) % 360) / 45) % 8]!;
+}
+
+/** Which way a wind (u east, v north) blows, in degrees clockwise from north. */
+export function windToward(u: number, v: number): number {
+  return ((Math.atan2(u, v) * 180) / Math.PI + 360) % 360;
+}
+
 /** Where a wind blowing toward (u east, v north) comes from: "SW". */
 export function windFrom(u: number, v: number): string {
-  const toward = (Math.atan2(u, v) * 180) / Math.PI; // clockwise from north
-  const from = (toward + 180 + 360) % 360;
-  return COMPASS[Math.round(from / 45) % 8]!;
+  return compassPoint(windToward(u, v) + 180);
 }
 
 /** The stored rainy-day count for a threshold (1, 5 or 10 mm). */

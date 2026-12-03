@@ -91,7 +91,7 @@ module('Acceptance | compare routes', function (hooks) {
     assert.ok(rows[0]![0]!.includes('Interlaken'), rows[0]![0]);
     assert.ok(rows[1]![0]!.includes('Rhine'), rows[1]![0]);
     assert.ok(
-      rows.every(([, climbing]) => climbing?.endsWith('m up')),
+      rows.every(([, climbing]) => /^\d+m$/.test(climbing ?? '')),
       'the climbing',
     );
     assert.strictEqual(lines(PICK).length, 2, "each route's stretch");
@@ -152,5 +152,33 @@ module('Acceptance | compare routes', function (hooks) {
     await visit('/?routeIds=ev15,ev14');
     assert.dom('#route-1 option:checked').includesText('Interlaken');
     assert.dom('.wt-ride').exists({ count: 1 });
+  });
+
+  test("a rest day picks its stop's triangle, in purple", async function (assert) {
+    // Five riding days, then a rest: day 6 is spent where day 5 ended.
+    const picked = () =>
+      [
+        ...document.querySelectorAll(
+          '.leaflet-marker-pane polygon, .leaflet-pane polygon',
+        ),
+      ].filter((p) =>
+        (p.getAttribute('style') ?? '').includes(`stroke:${PICK}`),
+      );
+    await visit('/?highlightedDay=6');
+    assert.strictEqual(picked().length, 1, 'the rest day');
+    await visit('/?highlightedDay=5');
+    assert.strictEqual(picked().length, 1, 'the day riding there');
+    await visit('/?highlightedDay=7');
+    assert.strictEqual(picked().length, 0, 'the next riding day: a circle');
+  });
+
+  test("the day's wind: its speed, the way ridden and the way it blows", async function (assert) {
+    await visit('/?highlightedDay=3');
+    assert.dom('.wt-compare .wt-ride-wind').exists({ count: 1 });
+    assert.dom('.wt-compare .wt-ride-wind').hasText(/\d+ km\/h/);
+    assert
+      .dom('.wt-compare .wt-ride-wind')
+      .hasAttribute('title', /^Wind \d+ km\/h.*riding (N|NE|E|SE|S|SW|W|NW)/);
+    assert.dom('.wt-compare .wt-ride-way .wt-bike').exists('the rider');
   });
 });

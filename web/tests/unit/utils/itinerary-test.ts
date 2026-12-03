@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import {
+  bearingBetween,
   headwindBetween,
   windPush,
   likelyExtreme,
@@ -205,5 +206,19 @@ module('Unit | Utility | itinerary', function () {
     closeTo(assert, headwindBetween(a, b, 99.5, 0, -3), 3);
     // Twice the distance for the same way (a winding road): half the push.
     closeTo(assert, headwindBetween(a, b, 199, 0, -3), 1.5);
+  });
+
+  test('the bearing: which way a day heads', function (assert) {
+    const here = { lat: 46, lon: 7 };
+    closeTo(assert, bearingBetween(here, { lat: 47, lon: 7 }), 0);
+    closeTo(assert, bearingBetween(here, { lat: 46, lon: 8 }), 90);
+    closeTo(assert, bearingBetween(here, { lat: 45, lon: 7 }), 180);
+    closeTo(assert, bearingBetween(here, { lat: 46, lon: 6 }), 270);
+    assert.true(Number.isNaN(bearingBetween(here, here)), 'nowhere to head');
+    // The test trip runs east; rest days head nowhere.
+    const rides = trip.days.filter((d) => !d.isRest);
+    const rests = trip.days.filter((d) => d.isRest);
+    for (const d of rides) closeTo(assert, d.bearing, 90);
+    assert.true(rests.every((d) => Number.isNaN(d.bearing)));
   });
 });

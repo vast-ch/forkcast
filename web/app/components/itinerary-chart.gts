@@ -8,11 +8,13 @@ import type { ChartSize, Ride } from 'forkcast/services/planner';
 import type { Trip, TripDay } from 'forkcast/utils/itinerary';
 import { tempSwatch, usualRange } from 'forkcast/utils/climate';
 import { rainEmojiTier } from 'forkcast/utils/layers';
+import RideWind from 'forkcast/components/ride-wind';
 import TempPill from 'forkcast/components/temp-pill';
 import ArrowsDownUp from 'ember-phosphor-icons/components/ph-arrows-down-up';
 import ArrowsInSimple from 'ember-phosphor-icons/components/ph-arrows-in-simple';
 import ArrowsOutSimple from 'ember-phosphor-icons/components/ph-arrows-out-simple';
 import { SegmentedControl } from 'frontile/buttons';
+import { SimpleTable } from 'frontile/collections';
 import {
   css,
   fmtDate,
@@ -24,6 +26,7 @@ import {
   fmtPct,
   fmtTemp,
   fmtUsual,
+  fmtUsualTitle,
 } from 'forkcast/utils/format';
 import { focusRing, title } from 'forkcast/utils/classes';
 
@@ -152,7 +155,7 @@ function usual(day: TripDay): [number, number] {
 function riding(d: TripDay | undefined): string {
   if (!d) return '🏁';
   if (d.isRest) return 'Rest day';
-  return d.climb !== null ? `${Math.round(d.climb)}m up` : '–';
+  return d.climb !== null ? `${Math.round(d.climb)}m` : '–';
 }
 
 export default class ItineraryChart extends Component<{
@@ -160,6 +163,19 @@ export default class ItineraryChart extends Component<{
   Element: HTMLDivElement;
 }> {
   @service declare planner: PlannerService;
+
+  /** The selected day's table: Frontile's, sitting on the panel, its rows
+   * close together and all the same height, values to the right. */
+  dayClasses = {
+    wrapper: 'rounded-none bg-transparent',
+    thead: 'bg-transparent',
+  };
+  dayColumn =
+    'h-auto px-2 py-1 text-right align-bottom leading-tight font-normal text-wt-muted';
+  dayCell = 'px-2 py-0.5 text-right whitespace-nowrap text-wt-ink';
+  routeColumn =
+    'h-auto px-2 py-1 text-left align-bottom leading-tight font-normal text-wt-muted';
+  routeCell = 'px-2 py-0.5 text-left whitespace-nowrap text-wt-ink';
 
   /** The days of the longest trip: any route's day n is in column n. */
   get days(): TripDay[] {
@@ -372,7 +388,7 @@ export default class ItineraryChart extends Component<{
     const each = this.comparison.map(({ label, riding, day }) => {
       if (!day) return `${label}: arrived`;
       const w = day.weather;
-      return `${label}: ${riding}, low ${fmtTemp(day.nightLow)} ${fmtUsual(day.nightLow, day.nightLowSpread)}, high ${fmtTemp(w.high)} ${fmtUsual(w.high, w.highSpread)}, rainy day chance ${fmtPct(w.rainChance)}, ${fmtMm(w.wetDayMm)} when it rains${day.isRest ? '' : `, wind ${fmtRideWind(w.windSpeed, day.windPush)}`}, daylight ${fmtDaylight(day.daylight)}`;
+      return `${label}: ${day.isRest ? riding : `climbing ${riding}`}, low ${fmtTemp(day.nightLow)} ${fmtUsual(day.nightLow, day.nightLowSpread)}, high ${fmtTemp(w.high)} ${fmtUsual(w.high, w.highSpread)}, rainy day chance ${fmtPct(w.rainChance)}, ${fmtMm(w.wetDayMm)} when it rains${day.isRest ? '' : `, wind ${fmtRideWind(w.windSpeed, day.windPush)}`}, daylight ${fmtDaylight(day.daylight)}`;
     });
     return `${this.detailTitle}; ${each.join('; ')}`;
   }
@@ -437,71 +453,82 @@ export default class ItineraryChart extends Component<{
       </div>
       {{#if this.comparison.length}}
         {{! The selected day on each route, a row each, in the chart's order. }}
-        <div class="overflow-x-auto" aria-hidden="true">
-          <table
-            class="wt-compare w-full text-[0.8rem] tabular-nums [&_td]:py-0.5 [&_td]:pr-3 [&_td]:align-middle [&_th]:pr-3 [&_th]:text-left [&_th]:align-bottom [&_th]:leading-tight [&_th]:font-normal [&_th]:text-wt-muted"
-          >
-            <thead>
-              <tr><th>Route</th><th>Climbing</th><th>Low</th><th>High</th><th
-                >Rainy day</th><th>Rain</th><th>Wind</th><th>Daylight</th></tr>
-            </thead>
-            <tbody>
-              {{#each this.comparison key="key" as |c|}}
-                <tr>
-                  <td class="max-w-[13rem] max-desktop:max-w-[7rem]">
-                    <span class="flex items-center gap-1.5"><span
-                        class="h-3 w-[0.35rem] flex-none rounded-xs"
-                        style={{c.swatch}}
-                      ></span><span class="truncate">{{c.name}}{{#if
-                          c.isReversed
-                        }}
-                          <ArrowsDownUp
-                            class="inline size-3.5 align-[-0.15em]"
-                            aria-hidden="true"
-                          /><span class="sr-only">
-                            (other way)</span>{{/if}}</span></span>
-                  </td>
-                  <td class="whitespace-nowrap">{{c.riding}}</td>
-                  {{#if c.day}}
-                    <td class="whitespace-nowrap"><TempPill
-                        @t={{c.day.nightLow}}
-                      />
-                      <span
-                        class="text-xs whitespace-nowrap text-wt-muted"
-                      >{{fmtUsual
-                          c.day.nightLow
-                          c.day.nightLowSpread
-                        }}</span></td>
-                    <td class="whitespace-nowrap"><TempPill
-                        @t={{c.day.weather.high}}
-                      />
-                      <span
-                        class="text-xs whitespace-nowrap text-wt-muted"
-                      >{{fmtUsual
-                          c.day.weather.high
-                          c.day.weather.highSpread
-                        }}</span></td>
-                    <td>{{fmtPct c.day.weather.rainChance}}</td>
-                    <td class="whitespace-nowrap">{{fmtMm
-                        c.day.weather.wetDayMm
-                      }}</td>
-                    <td class="whitespace-nowrap">{{#if
-                        c.day.isRest
-                      }}–{{else}}{{fmtRideWind
-                          c.day.weather.windSpeed
-                          c.day.windPush
-                        }}{{/if}}</td>
-                    <td class="whitespace-nowrap">{{fmtDaylight
-                        c.day.daylight
-                      }}</td>
-                  {{else}}
-                    <td></td><td></td><td></td><td></td><td></td><td></td>
-                  {{/if}}
-                </tr>
-              {{/each}}
-            </tbody>
-          </table>
-        </div>
+        {{! Fixed widths, each wide enough for its column's longest value,
+            so the columns stay put from day to day; the route takes the
+            rest. }}
+        <SimpleTable
+          class="wt-compare min-w-[48rem] text-[0.8rem] tabular-nums"
+          aria-hidden="true"
+          @size="sm"
+          @layout="fixed"
+          @classes={{this.dayClasses}}
+          as |t|
+        >
+          <t.Header>
+            <t.Column @class={{this.routeColumn}}>Route</t.Column>
+            <t.Column @class="{{this.dayColumn}} w-[4.5rem]">Climbing</t.Column>
+            <t.Column @class="{{this.dayColumn}} w-[4.5rem]">Low</t.Column>
+            <t.Column @class="{{this.dayColumn}} w-[4.5rem]">High</t.Column>
+            <t.Column @class="{{this.dayColumn}} w-[4.5rem]">Rainy day</t.Column>
+            <t.Column @class="{{this.dayColumn}} w-[4rem]">Rain</t.Column>
+            <t.Column @class="{{this.dayColumn}} w-[4.5rem]">Wind</t.Column>
+            <t.Column @class="{{this.dayColumn}} w-[5rem]">Directions</t.Column>
+            <t.Column @class="{{this.dayColumn}} w-[8.5rem]">Daylight</t.Column>
+          </t.Header>
+          <t.Body>
+            {{#each this.comparison key="key" as |c|}}
+              <t.Row @class="h-8">
+                <t.Cell @class={{this.routeCell}}>
+                  <span class="flex items-center gap-1.5"><span
+                      class="h-3 w-[0.35rem] flex-none rounded-xs"
+                      style={{c.swatch}}
+                    ></span><span class="truncate">{{c.name}}{{#if
+                        c.isReversed
+                      }}
+                        <ArrowsDownUp
+                          class="inline size-3.5 align-[-0.15em]"
+                          aria-hidden="true"
+                        /><span class="sr-only">
+                          (other way)</span>{{/if}}</span></span>
+                </t.Cell>
+                <t.Cell @class={{this.dayCell}}>{{c.riding}}</t.Cell>
+                {{#if c.day}}
+                  <t.Cell
+                    @class={{this.dayCell}}
+                    title={{fmtUsualTitle c.day.nightLow c.day.nightLowSpread}}
+                  ><TempPill @t={{c.day.nightLow}} /></t.Cell>
+                  <t.Cell
+                    @class={{this.dayCell}}
+                    title={{fmtUsualTitle
+                      c.day.weather.high
+                      c.day.weather.highSpread
+                    }}
+                  ><TempPill @t={{c.day.weather.high}} /></t.Cell>
+                  <t.Cell @class={{this.dayCell}}>{{fmtPct
+                      c.day.weather.rainChance
+                    }}</t.Cell>
+                  <t.Cell @class={{this.dayCell}}>{{fmtMm
+                      c.day.weather.wetDayMm
+                    }}</t.Cell>
+                  <t.Cell @class={{this.dayCell}}>{{#if
+                      c.day.isRest
+                    }}–{{else}}{{fmtRideWind
+                        c.day.weather.windSpeed
+                      }}{{/if}}</t.Cell>
+                  <t.Cell @class={{this.dayCell}}>{{#unless
+                      c.day.isRest
+                    }}<RideWind @day={{c.day}} />{{/unless}}</t.Cell>
+                  <t.Cell @class={{this.dayCell}}>{{fmtDaylight
+                      c.day.daylight
+                    }}</t.Cell>
+                {{else}}
+                  <t.Cell /><t.Cell /><t.Cell /><t.Cell /><t.Cell /><t.Cell
+                  /><t.Cell />
+                {{/if}}
+              </t.Row>
+            {{/each}}
+          </t.Body>
+        </SimpleTable>
       {{else if this.offTripNote}}
         <p
           class="text-xs text-wt-muted"

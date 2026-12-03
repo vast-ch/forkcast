@@ -248,9 +248,10 @@ export default class Help extends Component<{
                 day's usual high in the map's colours; a triangle marks a stop
                 where you stay two nights, with a rest day next. The black dot
                 is the start. The selected day's stretch of route and its stop
-                are drawn in purple. Point at a stop for its night and date, or
-                click it to pick that day. When you compare routes, every route
-                has its own stops, start and date tags.
+                are drawn in purple; on a rest day, the triangle where you rest.
+                Point at a stop for its night and date, or click it to pick that
+                day. When you compare routes, every route has its own stops,
+                start and date tags.
               </p>
 
               <h3>Dates on the route</h3>
@@ -409,24 +410,28 @@ export default class Help extends Component<{
                     day's ride.</dd></div>
                 <div><dt>High</dt><dd>The day's high in the middle of the day's
                     ride, where you spend most of the riding hours.</dd></div>
-                <div><dt>(9 to 20 °C)</dt><dd>Under the low and the high: the
-                    usual range, where 8 days in 10 fall at that time of year.
-                    The thin line through each day's bar in the chart shows it,
-                    from the usual highest high to the usual lowest low. How
-                    wide it is depends on the place: a few degrees by the sea or
-                    in the tropics, 15 °C and more in a continental winter.</dd></div>
-                <div><dt>Wind</dt><dd>How strong the wind usually is at the
-                    windiest hour of the riding day, and how it meets you over
-                    the day's stretch: a headwind, a tailwind or a crosswind, or
-                    just the speed when it comes from a different side from day
-                    to day. A winding road counts as the line from where you
-                    start to where you sleep.</dd></div>
+                <div><dt>Usual range</dt><dd>Point at the low or the high for
+                    it: where 8 days in 10 fall at that time of year. The thin
+                    line through each day's bar in the chart shows it too, from
+                    the usual highest high to the usual lowest low. How wide it
+                    is depends on the place: a few degrees by the sea or in the
+                    tropics, 15 °C and more in a continental winter.</dd></div>
                 <div><dt>Rainy day, rain</dt><dd>The chance that the day is
                     rainy, and how much rain a day brings when it rains (at
                     least 1 mm), also in the middle of the ride. That says more
                     than an average spread over the dry days too: 1 mm a day on
                     average can be a drizzle every day or a downpour once a
                     fortnight.</dd></div>
+                <div><dt>Wind</dt><dd>How strong the wind usually is at the
+                    windiest hour of the riding day.</dd></div>
+                <div><dt>Directions</dt><dd>A rider seen from above, heading the
+                    way the day's stretch goes, and a short arc on the side the
+                    wind comes from. Its colour says how the wind meets you:
+                    green straight from behind, red straight in your face, grey
+                    across, and shades in between. No arc when the wind comes
+                    from a different side from day to day. A winding road counts
+                    as the line from where you start to where you sleep; point
+                    at the rider for it in words.</dd></div>
                 <div><dt>Daylight</dt><dd>From sunrise where the day starts to
                     sunset where it ends.</dd></div>
               </dl>

@@ -2,9 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- A Directions column in the day's table: a little rider seen from above, heading the way the day goes, with a short arc on the side the wind comes from. Green when it's at your back, red when it's in your face, grey when it's across, and shades in between, so you see at a glance how the wind meets you instead of reading "headwind" or "crosswind". Point at the rider for it in words.
+
 ### Changed
 
 - The help's Sharing and privacy page no longer promises that a link carries your whole plan: your own routes stay in your browser, so to share one, send its GPX file.
+- The day's table is tidier: numbers line up on the right, the columns stay put as you step through the days, every row is the same height, and the Wind column now shows just the speed. Climbing reads "115m" instead of "115m up".
+- The low and high in the day's table are just their coloured pills now; point at one to see its usual range (where 8 days in 10 fall).
+
+### Fixed
+
+- Picking a rest day now highlights, in purple, the triangle on the map where you spend it.
 
 ## 2026-11-20
 

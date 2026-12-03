@@ -31,7 +31,14 @@
   --color-wt-accent-soft: #dcefef;
   --color-wt-rain: #112f6e;
   --color-wt-danger: #b42318;
+  /* The wind in the wind dial (pushColor): from behind, across, against */
+  --color-wt-go: #12c94a;
+  --color-wt-across: #8a96a3;
+  --color-wt-against: #f2231d;
   --color-wt-sun: #f2b632;
+  /* The rider in the wind dial (ride-wind.gts) */
+  --color-wt-jersey: #e8679a;
+  --color-wt-skin: #e0a97e;
   /* Month lines and ticks, the chart's zero line */
   --color-wt-rule: #9fb3c4;
   /* A route being drawn or edited */

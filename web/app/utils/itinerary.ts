@@ -47,6 +47,8 @@ export interface TripDay {
   headwind: number;
   /** How the wind meets the day's ride (undefined on rest days or without wind data) */
   windPush?: WindPush;
+  /** Which way the day's ride heads, start to night stop, in degrees clockwise from north (NaN on rest days) */
+  bearing: number;
   /** Hours in the saddle at the average speed (0 on rest days) */
   ridingHours: number;
   /** More riding time than daylight: part of the day is ridden in the dark */
@@ -126,6 +128,18 @@ export function headwindBetween(
   return -(u * east + v * north) / distance;
 }
 
+/** The way from `a` to `b`, in degrees clockwise from north (NaN when they're the same place). */
+export function bearingBetween(
+  a: { lat: number; lon: number },
+  b: { lat: number; lon: number },
+): number {
+  const east =
+    (b.lon - a.lon) * Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
+  const north = b.lat - a.lat;
+  if (east === 0 && north === 0) return Number.NaN;
+  return ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360;
+}
+
 export function parseDate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y!, (m ?? 1) - 1, d ?? 1, 12);
@@ -188,6 +202,7 @@ export function planTrip(
       daylight,
       needsLights: !isRest && ridingHours > daylight,
       headwind,
+      bearing: isRest ? Number.NaN : bearingBetween(here, sleep),
       windPush: isRest
         ? undefined
         : windPush(headwind, weather.windSpeed, windSteadiness(weather)),

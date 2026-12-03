@@ -1,6 +1,7 @@
 import { module, test } from 'qunit';
 import {
   isPlaceShown,
+  pushColor,
   rainEmojiTier,
   rainEmojiTiers,
   windColor,
@@ -52,6 +53,31 @@ module('Unit | Utility | layers', function () {
       windColor(100),
       '#b026ff',
       'beyond the scale: its last colour',
+    );
+  });
+
+  test("the wind's colour: green from behind, red against, grey across", function (assert) {
+    const green = (pct: number) =>
+      `color-mix(in oklab, var(--color-wt-go) ${pct}%, var(--color-wt-across))`;
+    const red = (pct: number) =>
+      `color-mix(in oklab, var(--color-wt-against) ${pct}%, var(--color-wt-across))`;
+    // Riding east (90°); the wind blows toward…
+    assert.strictEqual(pushColor(90, 90), green(100), 'east: straight behind');
+    assert.strictEqual(pushColor(90, 270), red(100), 'west: straight against');
+    assert.strictEqual(pushColor(90, 0), green(0), 'north: across, all grey');
+    assert.strictEqual(pushColor(90, 180), green(0), 'south: across, all grey');
+    // In between, by how much of the wind pushes along (cos of the angle).
+    assert.strictEqual(pushColor(90, 135), green(71), '45° off behind');
+    assert.strictEqual(pushColor(90, 30), green(50), '60° off behind');
+    assert.strictEqual(pushColor(90, 210), red(50), '60° off against');
+    assert.strictEqual(pushColor(90, 315), red(71), '45° off against');
+    // Either side of north is the same angle.
+    assert.strictEqual(pushColor(350, 10), green(94), 'across north, behind');
+    assert.strictEqual(pushColor(10, 190), red(100), 'across north, against');
+    assert.strictEqual(
+      pushColor(Number.NaN, 90),
+      'var(--color-wt-across)',
+      'no heading: grey',
     );
   });
 });

@@ -52,6 +52,13 @@ export const fmtWind = (
   return steadiness < STEADY ? kmh : `${kmh} ${windFrom(u, v)}`;
 };
 
+/** A temperature's usual range for a tooltip: "8 days in 10: 19 to 29°C", or "" without a spread. */
+export const fmtUsualTitle = (mean: number, spread: number): string => {
+  if (isMissing(mean) || isMissing(spread)) return '';
+  const [lo, hi] = usualRange(mean, spread);
+  return `8 days in 10: ${Math.round(lo)} to ${Math.round(hi)}°C`;
+};
+
 export const fmtKm = (km: number): string =>
   km >= 100 ? `${Math.round(km).toLocaleString()}km` : `${km.toFixed(1)}km`;
 

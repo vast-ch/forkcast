@@ -424,6 +424,21 @@ export const WIND_STOPS: [number, string][] = [
   [25, '#b026ff'],
 ];
 
+/**
+ * The colour of a wind meeting a ride, by the angle between them: the wind
+ * blowing `toward` (degrees clockwise from north), the ride heading `bearing`.
+ * Green straight from behind, red straight against, grey straight across, and
+ * blended in between by how much of the wind pushes along the ride (the
+ * cosine of the angle). Grey without a heading.
+ */
+export function pushColor(bearing: number, toward: number): string {
+  const along = Math.cos(((toward - bearing) * Math.PI) / 180);
+  if (Number.isNaN(along)) return 'var(--color-wt-across)';
+  const share = Math.round(Math.abs(along) * 100);
+  const end = along >= 0 ? 'var(--color-wt-go)' : 'var(--color-wt-against)';
+  return `color-mix(in oklab, ${end} ${share}%, var(--color-wt-across))`;
+}
+
 /** The colour of a wind of `kmh`, along WIND_STOPS (stronger: its last colour). */
 export function windColor(kmh: number): string {
   const rgb = (hex: string) => {

@@ -110,7 +110,7 @@ top.
 
 ## The day chart
 
-Under the map, one column per day, the day numbers on top, then a band for each picked route (`ItineraryChart`, given `planner.planned`), the same for one route as for three, so nothing in the chart depends on how many there are: a 🔦 row when the riding outlasts the daylight, then the map's rain emoji for the day (its chance of a rainy day × 7 as rainy days a week, through the same `rainEmojiTier` as the map and its legend, so an emoji means the same in both places), a bar from the low to the high, coloured by the high. The chance of a rainy day is only in the selected day's figures above the chart: drawn as bars under the temperatures it was too small to read. Rest days are shaded columns, with the weather at the rest stop, and a line, labelled with the month's name along it, marks the start of each month; each band has its route's colour down the left edge, and all share one scroller and one temperature scale (lines every 10°, every 5° once the bars are tall enough); a shorter trip's band just ends. Above the chart, the selected day's title and a table with a row per route: climbing (or a rest day, or 🏁 once that trip is over), low and high with their usual ranges under them, rainy day chance, rain when it rains, wind and daylight. Distance and riding time are left out: they're the trip settings, the same on every route. It is the one place to pick a day (there is no separate day list): click a column, or focus the chart and step through the days with the arrow keys (Home and End jump to the ends). For screen readers the chart is a slider whose value is the selected day with each route's figures; the drawing itself is hidden from them.
+Under the map, one column per day, the day numbers on top, then a band for each picked route (`ItineraryChart`, given `planner.planned`), the same for one route as for three, so nothing in the chart depends on how many there are: a 🔦 row when the riding outlasts the daylight, then the map's rain emoji for the day (its chance of a rainy day × 7 as rainy days a week, through the same `rainEmojiTier` as the map and its legend, so an emoji means the same in both places), a bar from the low to the high, coloured by the high. The chance of a rainy day is only in the selected day's figures above the chart: drawn as bars under the temperatures it was too small to read. Rest days are shaded columns, with the weather at the rest stop, and a line, labelled with the month's name along it, marks the start of each month; each band has its route's colour down the left edge, and all share one scroller and one temperature scale (lines every 10°, every 5° once the bars are tall enough); a shorter trip's band just ends. Above the chart, the selected day's title and a table with a row per route: climbing (or a rest day, or 🏁 once that trip is over), low and high (their usual ranges on hover), rainy day chance, rain when it rains, wind speed, the wind's direction against the ride (`RideWind`, below) and daylight. It is Frontile's `SimpleTable` with a fixed layout: every column but the route's has a set width, wide enough for its longest value, so the columns don't move from day to day; values are right-aligned and every row is the same height, with or without the temperature pills. Distance and riding time are left out: they're the trip settings, the same on every route. It is the one place to pick a day (there is no separate day list): click a column, or focus the chart and step through the days with the arrow keys (Home and End jump to the ends). For screen readers the chart is a slider whose value is the selected day with each route's figures; the drawing itself is hidden from them.
 
 **Why:** a list of days repeated what the chart shows, and on a phone it was a long scroll. The selected day's figures sit above the chart.
 
@@ -193,7 +193,10 @@ A single route is simply a list of one: there's no separate one-route layout any
   (`STOP_RADIUS`) with the same ink edge and white halo, so nothing but shape
   and fill carries meaning. The selected day is drawn like the rest, only
   purple (`ROUTE_ACCENT`): its stop's edge, and its stretch of each route at
-  the route's own width (`ROUTE_WEIGHT`). Clicking a stop picks its day.
+  the route's own width (`ROUTE_WEIGHT`). A rest day has no stretch; its
+  triangle turns purple, as does the stop of the riding day that ends there
+  (every rest day in a row picks the same triangle). Clicking a stop picks
+  its day.
 - **Dates on the route** (URL setting `dates`: `months`, the default,
   `weeks` or `off`): a tag over the night stop of the 1st of each month
   ("Nov") or of the first day of each week of the trip ("Week 2");
@@ -273,9 +276,11 @@ A single route is simply a list of one: there's no separate one-route layout any
 - **Usual ranges:** each day's high and low come with how far single days
   stray from them there and then (`highSpread`, `lowSpread`: a standard
   deviation, measured on NOAA CPC's station data; data/README.md, "How far
-  single days stray"). The usual range, shown in brackets, is where 8 days in 10 fall, mean ± 1.28
+  single days stray"). The usual range is where 8 days in 10 fall, mean ± 1.28
   spreads (`usualRange`); the day chart draws it as a thin line through each
-  bar, from the usual warmest high to the usual coldest low.
+  bar, from the usual warmest high to the usual coldest low. The day's table
+  keeps it to a tooltip on the low and the high (`fmtUsualTitle`), so the
+  pills line up; the map's hover card writes it in brackets (`fmtUsual`).
 - **Lowest low, likely** and **highest high, likely** (`likelyExtreme`):
   the value the trip's lowest low (highest high on a riding day) is as likely
   to beat as not, each low (high) normal with its mean and spread. Lows are
@@ -292,9 +297,19 @@ A single route is simply a list of one: there's no separate one-route layout any
   the day's start to its night stop, divided by the distance ridden: with one
   wind for the whole day this is exact, however the road winds. `windPush`
   turns it into words (`fmtRideWind`): a headwind or tailwind when over 40%
-  of the speed pushes along the ride, else a crosswind, or just the speed
+  of the speed pushes along the ride, else a crosswind, or none
   when the mean vector is under 40% of the speed (`windSteadiness`, `STEADY`:
-  the wind turns from day to day, so there's no side to name). The trip's
+  the wind turns from day to day, so there's no side to name). The day's
+  table shows the speed alone and the direction as a picture (`RideWind`,
+  in `ride-wind.gts`): a rider seen from above, turned to the day's heading
+  (`bearing`, from `bearingBetween`, the same straight line from start to
+  night stop), and a short arc on the side the wind comes from, none when
+  it's unsteady. The arc's colour (`pushColor` in `layers.ts`) follows the
+  angle alone, not the 40% words: the cosine of the angle between the wind
+  and the ride blends grey (across) toward green (straight behind) or red
+  (straight against), so a wind from behind that the words call a crosswind,
+  being unsteady, still shows green. The words are the picture's tooltip and
+  what a screen reader reads. The trip's
   speed and headwind are the riding days' averages by distance: a headwind or
   tailwind by the same 40%, else just the speed (`fmtTripWind`). The map's
   Wind switch draws arrows (`WindLayer` in `wheel-map.gts`), one

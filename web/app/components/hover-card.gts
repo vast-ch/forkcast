@@ -1,6 +1,7 @@
 import Component from '@glimmer/component';
 import { service } from '@ember/service';
 import type PlannerService from 'forkcast/services/planner';
+import RideWind from 'forkcast/components/ride-wind';
 import TempPill from 'forkcast/components/temp-pill';
 import ArrowsDownUp from 'ember-phosphor-icons/components/ph-arrows-down-up';
 import { windSteadiness } from 'forkcast/utils/climate';
@@ -121,10 +122,10 @@ export default class HoverCard extends Component<{ Element: HTMLDivElement }> {
                 <dd>{{fmtMm this.route.weather.wetDayMm}} a day</dd>
                 {{#unless this.route.day.isRest}}
                   <dt>Wind</dt>
-                  <dd>{{fmtRideWind
+                  <dd class="flex items-center gap-1.5">{{fmtRideWind
                       this.route.day.weather.windSpeed
-                      this.route.day.windPush
-                    }}</dd>
+                    }}
+                    <RideWind @day={{this.route.day}} /></dd>
                 {{/unless}}
                 <dt>Riding time</dt>
                 <dd>{{fmtHours this.route.day.ridingHours}}{{#if
