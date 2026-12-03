@@ -37,16 +37,15 @@ export default class IndexRoute extends Route {
 
   /**
    * Opening Forkcast with nothing in the address picks up where you left off:
-   * the last settings, and the map where you left it.
+   * the last settings, the map's view among them.
    */
   redirect(_model: unknown, transition: Transition) {
     // Looking it up starts it remembering every change.
     const lastVisit = this.lastVisit;
-    if (Object.keys(transition.to?.queryParams ?? {}).length > 0) return;
     // A setting changed back to its default re-runs this too (the climate
     // refreshes the model); that's not opening Forkcast.
     if (transition.from?.name === 'index') return;
-    lastVisit.isResuming = true;
+    if (Object.keys(transition.to?.queryParams ?? {}).length > 0) return;
     const url = lastVisit.url;
     if (url) void this.router.replaceWith(url);
   }

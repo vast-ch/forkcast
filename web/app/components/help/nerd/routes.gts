@@ -53,12 +53,15 @@ export default class NerdRoutes extends Component {
           m).</li>
       </ol>
 
-      <h3>The demo route</h3>
+      <h3>The demo routes</h3>
       <p>
-        A list of towns, geocoded with Nominatim, each leg routed by BRouter's
+        Lists of towns, geocoded with Nominatim, each leg routed by BRouter's
         “trekking” profile (touring bikes on cycle-friendly roads) and
         simplified at 40 m. Legs marked as ferries are straight and don't count
-        as riding.
+        as riding. Alaska – Patagonia has five of them (the Sea of Cortez, the
+        Darién Gap, the Río de la Plata, Lago O'Higgins and the Strait of
+        Magellan), and its 39,600 km have no heights north of 60°N, where
+        BRouter has none, so its Alaskan and Yukon climbing is missing.
       </p>
 
       <h3>Drawing your own</h3>

@@ -67,7 +67,7 @@ const NerdSources: TOC<{ Args: { years: string } }> = <template>
               target="_blank"
               rel="noopener noreferrer"
             >BRouter</a>, on OpenStreetMap data</th>
-          <td>The demo route; holes in the EuroVelo routes' mapping</td>
+          <td>The demo routes; holes in the EuroVelo routes' mapping</td>
           <td>The trekking profile</td>
           <td>ODbL</td></tr>
         <tr><th scope="row"><a

@@ -245,6 +245,13 @@ export interface RouteChoice {
  * All planner state. Settings are stored in the index controller's query
  * parameters (so they live in the URL); everything else here is transient.
  */
+/** A stretch of a route, from and to km along it, for the map to fit. */
+export interface ZoomRequest {
+  route: Route;
+  fromKm: number;
+  toKm: number;
+}
+
 export default class PlannerService extends Service {
   @service declare atlas: AtlasService;
   @service('my-routes') declare myRoutes: MyRoutesService;
@@ -264,6 +271,9 @@ export default class PlannerService extends Service {
   @tracked editingId?: string;
   /** The name in the editor while drawing or editing; applied on save. */
   @tracked draftName = '';
+  /** A stretch of a route for the map to fit, asked for by a double click on
+   * the day chart; a new object each time, so the same day can be asked again. */
+  @tracked zoom?: ZoomRequest;
 
   /** How tall the day chart's bars are drawn: this screen's choice, so kept
    * in this browser rather than the plan's link. */
@@ -298,6 +308,7 @@ export default class PlannerService extends Service {
   @setting declare highlightedDay: number;
   /** The selected routes as the link has them ('' for the default); see `rides` */
   @setting declare routeIds: string;
+  @setting declare view: string;
 
   /** The map's quarter-month, with its dates and position in the year. */
   get weekSlot(): WeekSlot {
@@ -378,16 +389,15 @@ export default class PlannerService extends Service {
     return toStart <= fromEnd ? 'before' : 'after';
   }
 
+  /** Fit the map to day `day`'s stretch of `route` (where it's spent, on a rest day). */
+  zoomToDay(route: Route, day: TripDay): void {
+    this.zoom = { route, fromKm: day.fromKm, toKm: day.toKm };
+  }
+
   /** Highlight a trip day and show its week on the map. */
   highlightDay(day: TripDay): void {
     this.highlightedDay = day.n;
     this.showDate(day.date);
-  }
-
-  /** Highlight a trip day, or clear the highlight if it is that day already. */
-  toggleDay(day: TripDay): void {
-    if (this.highlightedDay === day.n) this.highlightedDay = 0;
-    else this.highlightDay(day);
   }
 
   /**
@@ -402,6 +412,7 @@ export default class PlannerService extends Service {
       this.rides.map((r) =>
         r === ride ? { id: r.id, isReversed: !r.isReversed } : r,
       ),
+      false,
     );
     if (index === 0) this.highlightedDay = 0;
   }
@@ -477,10 +488,39 @@ export default class PlannerService extends Service {
     return picked.map((r, i) => new Ride(this, r.id, r.isReversed, i));
   }
 
-  /** Write the selected routes to the URL: '' for the first preset alone. */
-  #setRides(rides: { id: string; isReversed: boolean }[]): void {
+  /**
+   * Write the selected routes to the URL: '' for the first preset alone; and,
+   * unless `fit` is false (a route only turned round), the map's view to
+   * show them all.
+   */
+  #setRides(rides: { id: string; isReversed: boolean }[], fit = true): void {
     const keys = rides.map((r) => `${r.isReversed ? '!' : ''}${r.id}`);
     this.routeIds = keys.join('~') === this.#defaultId ? '' : keys.join('~');
+    if (fit) this.view = this.#extentOf(rides.map((r) => r.id));
+  }
+
+  /** The routes' extent as the `view` setting holds it (south~west~north~east),
+   * from the overview for presets and the saved track for yours; '' if none
+   * is known. */
+  #extentOf(ids: string[]): string {
+    let [s, w, n, e] = [90, 180, -90, -180];
+    const take = (lat: number, lon: number) => {
+      s = Math.min(s, lat);
+      n = Math.max(n, lat);
+      w = Math.min(w, lon);
+      e = Math.max(e, lon);
+    };
+    for (const id of ids) {
+      const own = this.ownRoutes.find((r) => r.id === id);
+      if (own) {
+        for (const p of own.points) take(p.lat, p.lon);
+        continue;
+      }
+      const line = this.atlas.overview.find((r) => r.id === id);
+      line?.lat.forEach((lat, i) => take(lat, line.lon[i]!));
+    }
+    if (s > n) return '';
+    return [s, w, n, e].map((v) => v.toFixed(2)).join('~');
   }
 
   /** Room for another route to compare. */

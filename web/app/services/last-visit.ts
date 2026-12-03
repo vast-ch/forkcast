@@ -3,26 +3,11 @@ import type RouterService from '@ember/routing/router-service';
 import type Owner from '@ember/owner';
 import { isText, stored } from 'forkcast/utils/stored';
 
-/** Where the map was looking: its centre and zoom. */
-export interface MapView {
-  lat: number;
-  lon: number;
-  zoom: number;
-}
-
-function parseView(raw: unknown): MapView | undefined {
-  const v = raw as Partial<MapView> | null;
-  return typeof v?.lat === 'number' &&
-    typeof v.lon === 'number' &&
-    typeof v.zoom === 'number'
-    ? { lat: v.lat, lon: v.lon, zoom: v.zoom }
-    : undefined;
-}
-
 /**
  * Where you left off, kept in this browser's storage: the planner's settings
- * and the map's view. Opening Forkcast with nothing in the address picks up
- * from there; a link with settings in it opens what it says.
+ * (the map's view among them, see `view`). Opening Forkcast with nothing in
+ * the address picks up from there; a link with settings in it opens what it
+ * says.
  */
 export default class LastVisitService extends Service {
   @service declare router: RouterService;
@@ -30,10 +15,6 @@ export default class LastVisitService extends Service {
   /** The planner's last query string, without the `?`. Every setting is in
    * it, so none needs remembering on its own. */
   @stored('last-plan', isText) plan = '';
-  @stored('map-view', parseView) view?: MapView;
-  /** Set when this visit picks up where the last one left off, until the map
-   * has taken the saved view (instead of fitting the route). */
-  isResuming = false;
 
   constructor(owner: Owner) {
     super(owner);

@@ -369,7 +369,10 @@ export default class Help extends Component<{
                   for rest days, with the weather where you stay;</li>
                 <li>a
                   <strong>line</strong>
-                  with the month's name where a new month starts.</li>
+                  with the month's name where a new month starts;</li>
+                <li>a
+                  <strong>blue outline</strong>
+                  round today, once the trip has started.</li>
               </ul>
               <p>
                 Click a column, or focus the chart and use the arrow keys (Home
@@ -380,7 +383,9 @@ export default class Help extends Component<{
                 or
                 <strong>After</strong>
                 column at the end of the chart is highlighted instead, depending
-                on which end of the trip is nearer.
+                on which end of the trip is nearer. Double-click a day to zoom
+                the map to that day's ride; with several routes, double-click in
+                a route's own band to zoom to that route.
               </p>
               <p>
                 All the routes share one temperature scale, so their bars
@@ -498,19 +503,24 @@ export default class Help extends Component<{
               <p>
                 All
                 {{this.routeCount}}
-                EuroVelo routes are built in, as mapped on OpenStreetMap by the
-                people who ride them. Where a route offers variants, such as
-                both banks of a river or alternatives through different
-                countries, Forkcast follows the shortest way from start to
-                finish; ferries count as travel time, not riding distance.
-                Climbing comes from a terrain model with a point every 90 m. The
-                three demo routes: Interlaken – Málaga runs down the Rhône
-                valley, then follows EuroVelo 8 down Spain's east coast; Milan –
-                Athens joins EuroVelo 8 south of Milan and follows it through
-                the Balkans to Athens; Milan – Palermo follows EuroVelo 5 to
-                Rome and EuroVelo 7 to Messina, then Sicily's north coast. Off
-                EuroVelo they're routed for touring bikes on cycle-friendly
-                roads.
+                EuroVelo routes are built in.
+              </p>
+              <p>
+                Three demo routes, picked more or less at random: Interlaken –
+                Málaga, Milan – Athens and Milan – Palermo.
+              </p>
+              <p>
+                Alaska – Patagonia, after
+                <a
+                  href="https://www.tobiasrenggli.com/amerika-en"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >Tobias Renggli's “Across All Borders”</a>, which he set off on
+                in April 2026: from the Arctic Ocean to Ushuaia, past the foot
+                of the highest mountain of every mainland country on the way. As
+                far as Panama it's a qualified guess at the way he has already
+                ridden, as of 3 December 2026; beyond Panama, what the rest of
+                the route could look like.
               </p>
               <p>
                 Pick a route in the list under “Route”, or click a dashed one on
@@ -817,10 +827,14 @@ export default class Help extends Component<{
                 only. To share one, export it as a GPX file and send that.
               </p>
               <p>
-                This browser also remembers where you left off: your last plan
-                and where the map was. Opening Forkcast without a plan in the
-                address picks up from there; opening a link shows the link's
-                plan instead.
+                The address keeps where the map shows your routes: it's set each
+                time you pick, add or remove a route, not when you pan or zoom,
+                so a reload or a link opens the map over them again.
+              </p>
+              <p>
+                This browser also remembers where you left off: your last plan.
+                Opening Forkcast without a plan in the address picks up from
+                there; opening a link shows the link's plan instead.
               </p>
               <p>
                 None of it goes to a server: nothing about you, your plan or

@@ -4,6 +4,7 @@ import {
   setupTest as upstreamSetupTest,
   type SetupTestOptions,
 } from 'ember-qunit';
+import { currentURL } from '@ember/test-helpers';
 import { storage } from 'forkcast/utils/stored';
 
 /** Tests keep what the app stores in the browser under their own keys,
@@ -22,6 +23,16 @@ function isolateStorage(hooks: NestedHooks) {
  * visit. */
 export function storeAsApp(key: string, value: unknown): void {
   localStorage.setItem(storage.prefix + key, JSON.stringify(value));
+}
+
+/** The current URL without the map's `view`, which picking routes writes
+ * too: for tests about everything else in the plan. */
+export function planURL(): string {
+  return (
+    currentURL().replace(/([?&])view=[^&]*(&|$)/, (_m, a: string, b: string) =>
+      b ? a : '',
+    ) || '/'
+  );
 }
 
 /** What the app stored under `key`. */

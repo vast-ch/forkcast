@@ -1,14 +1,16 @@
 import { module, test } from 'qunit';
 import {
   click,
-  currentURL,
   find,
   findAll,
   select,
+  triggerEvent,
   visit,
 } from '@ember/test-helpers';
-import { setupApplicationTest } from 'forkcast/tests/helpers';
+import { planURL, setupApplicationTest } from 'forkcast/tests/helpers';
 import { ROUTE_COLORS } from 'forkcast/services/planner';
+import { isoDate } from 'forkcast/utils/settings';
+import { addDays } from 'forkcast/utils/itinerary';
 
 /** The map's lines drawn in a colour. */
 const lines = (color: string) =>
@@ -70,7 +72,7 @@ module('Acceptance | compare routes', function (hooks) {
   test('a route added goes into the URL, onto the map and into the chart', async function (assert) {
     await visit('/');
     await select('#add-route', 'ev15');
-    assert.strictEqual(currentURL(), '/?routeIds=interlaken-malaga~ev15');
+    assert.strictEqual(planURL(), '/?routeIds=interlaken-malaga~ev15');
     assert.dom('.wt-ride').exists({ count: 2 });
     assert.dom('#route-2 option:checked').includesText('Rhine');
     assert.dom('#add-route').hasValue('', 'the add list goes back to empty');
@@ -85,7 +87,7 @@ module('Acceptance | compare routes', function (hooks) {
   test('one selected day, on every route', async function (assert) {
     await visit('/?routeIds=interlaken-malaga~ev15');
     await click(column(3));
-    assert.ok(currentURL().includes('highlightedDay=3'), currentURL());
+    assert.ok(planURL().includes('highlightedDay=3'), planURL());
     const rows = days();
     assert.strictEqual(rows.length, 2);
     assert.ok(rows[0]![0]!.includes('Interlaken'), rows[0]![0]);
@@ -109,26 +111,26 @@ module('Acceptance | compare routes', function (hooks) {
     await click(
       '[aria-label="Ride EuroVelo 15 – Rhine Cycle Route the other way"]',
     );
-    assert.ok(currentURL().includes('routeIds=interlaken-malaga~!ev15'));
-    assert.ok(currentURL().includes('highlightedDay=4'), 'the day stays');
+    assert.ok(planURL().includes('routeIds=interlaken-malaga~!ev15'));
+    assert.ok(planURL().includes('highlightedDay=4'), 'the day stays');
     await click('[aria-label="Ride Interlaken – Málaga the other way"]');
-    assert.ok(currentURL().includes('routeIds=!interlaken-malaga~!ev15'));
-    assert.notOk(currentURL().includes('highlightedDay'), 'the day goes');
+    assert.ok(planURL().includes('routeIds=!interlaken-malaga~!ev15'));
+    assert.notOk(planURL().includes('highlightedDay'), 'the day goes');
   });
 
   test('a route is swapped in its own list, keeping its place', async function (assert) {
     await visit('/?routeIds=interlaken-malaga~ev15&highlightedDay=4');
     await select('#route-2', 'ev14');
-    assert.ok(currentURL().includes('routeIds=interlaken-malaga~ev14'));
-    assert.ok(currentURL().includes('highlightedDay=4'), 'the day stays');
+    assert.ok(planURL().includes('routeIds=interlaken-malaga~ev14'));
+    assert.ok(planURL().includes('highlightedDay=4'), 'the day stays');
     await select('#route-1', 'ev6');
-    assert.strictEqual(currentURL(), '/?routeIds=ev6~ev14', 'the day goes');
+    assert.strictEqual(planURL(), '/?routeIds=ev6~ev14', 'the day goes');
   });
 
   test('the same route again comes the other way', async function (assert) {
     await visit('/?routeIds=ev6');
     await select('#add-route', 'ev6');
-    assert.strictEqual(currentURL(), '/?routeIds=ev6~!ev6');
+    assert.strictEqual(planURL(), '/?routeIds=ev6~!ev6');
   });
 
   test('up to three routes, and each can go again', async function (assert) {
@@ -137,9 +139,9 @@ module('Acceptance | compare routes', function (hooks) {
     assert.dom('#add-route').doesNotExist('no room for a fourth');
     assert.dom('.wt-band').exists({ count: 3 });
     await click('[aria-label="Remove EuroVelo 15 – Rhine Cycle Route"]');
-    assert.strictEqual(currentURL(), '/?routeIds=interlaken-malaga~ev14');
+    assert.strictEqual(planURL(), '/?routeIds=interlaken-malaga~ev14');
     await click('[aria-label="Remove EuroVelo 14 – Waters of Central Europe"]');
-    assert.strictEqual(currentURL(), '/', 'the default route alone');
+    assert.strictEqual(planURL(), '/', 'the default route alone');
     assert
       .dom('.wt-summary thead th:not(:first-child)')
       .exists({ count: 1 }, 'the stats have one column again');
@@ -180,5 +182,45 @@ module('Acceptance | compare routes', function (hooks) {
       .dom('.wt-compare .wt-ride-wind')
       .hasAttribute('title', /^Wind \d+ km\/h.*riding (N|NE|E|SE|S|SW|W|NW)/);
     assert.dom('.wt-compare .wt-ride-way .wt-bike').exists('the rider');
+  });
+
+  test('clicking the picked day again keeps it picked', async function (assert) {
+    await visit('/?routeIds=interlaken-malaga~ev15');
+    await click(column(3));
+    await click(column(3));
+    assert.ok(planURL().includes('highlightedDay=3'), planURL());
+  });
+
+  test("a double click zooms the map to that day on the band's own route", async function (assert) {
+    await visit('/?routeIds=interlaken-malaga~ev15');
+    const planner = this.owner.lookup('service:planner');
+    const band = (i: number) => {
+      const r = findAll('.wt-band')[i]!.getBoundingClientRect();
+      return r.top + r.height / 2;
+    };
+
+    await triggerEvent(column(3), 'dblclick', { clientY: band(1) });
+    const day3 = planner.trips[1]!.days[2]!;
+    assert.strictEqual(planner.zoom?.route.id, 'ev15', 'the second route');
+    assert.strictEqual(planner.zoom?.fromKm, day3.fromKm);
+    assert.strictEqual(planner.zoom?.toKm, day3.toKm);
+
+    await triggerEvent(column(3), 'dblclick', { clientY: band(0) });
+    assert.strictEqual(
+      planner.zoom?.route.id,
+      'interlaken-malaga',
+      'the first',
+    );
+  });
+
+  test('a trip under way outlines today', async function (assert) {
+    const started = isoDate(addDays(new Date(), -2));
+    await visit(`/?start=${started}`);
+    assert.dom('.wt-today').exists({ count: 1 });
+    assert.dom(column(3).querySelector('.wt-today')).exists('on day 3');
+
+    const later = isoDate(addDays(new Date(), 5));
+    await visit(`/?start=${later}`);
+    assert.dom('.wt-today').doesNotExist('not before the trip');
   });
 });

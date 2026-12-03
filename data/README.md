@@ -130,7 +130,7 @@ What it costs, measured on 2026-11-17 (an Apple-silicon Mac, Docker with
 | Step | Time | Peak memory |
 |---|---|---|
 | `build bicycle`: the bicycle relations cut out of the planet (osmium; 96 GB in, 733 MB out) | 12.6 min | 2.7 GB |
-| `build routes`: the 17 EuroVelo routes and the three hand-made ones | 2.0 min | 5.0 GB |
+| `build routes`: the 17 EuroVelo routes and the four hand-made ones | 2.3 min | 5.0 GB |
 | `build cyclenet`: the network for drawing | 0.9 min | under 5 GB |
 
 The downloads are the long part, and only needed once or to refresh the data:
@@ -612,7 +612,7 @@ licences" and the map's attribution line) whenever the data is published:
   is responsible for any use that may be made of the Copernicus information or
   data it contains."
 - **OpenStreetMap** (ODbL): the EuroVelo routes, the cycle network and, via
-  BRouter, the demo route: "© OpenStreetMap contributors". Derived route files
+  BRouter, the demo routes: "© OpenStreetMap contributors". Derived route files
   stay under the ODbL. EuroVelo® is a registered trademark of the European
   Cyclists' Federation.
 - **Copernicus DEM GLO-90**: "© DLR e.V. 2010–2014 and © Airbus Defence and

@@ -25,6 +25,7 @@ export default class IndexController extends Controller {
   @tracked rainMetric = DEFAULTS.rainMetric;
   @tracked rainThreshold = DEFAULTS.rainThreshold;
   @tracked routeIds = DEFAULTS.routeIds;
+  @tracked view = DEFAULTS.view;
   @tracked start = DEFAULTS.start;
   @tracked kmPerDay = DEFAULTS.kmPerDay;
   @tracked speed = DEFAULTS.speed;

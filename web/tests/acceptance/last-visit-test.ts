@@ -1,24 +1,25 @@
 import { module, test } from 'qunit';
-import { currentURL, visit } from '@ember/test-helpers';
+import { click, currentURL, select, visit } from '@ember/test-helpers';
 import {
   setupApplicationTest,
   storeAsApp,
   storedByApp,
 } from 'forkcast/tests/helpers';
-import { closeTo } from 'forkcast/tests/helpers/close-to';
-import type LastVisitService from 'forkcast/services/last-visit';
+import { parseView } from 'forkcast/utils/settings';
 
 module('Acceptance | last visit', function (hooks) {
   setupApplicationTest(hooks);
 
   /** What an earlier visit left in storage. */
-  function leftAt(plan: string, view?: typeof VIEW) {
+  function leftAt(plan: string) {
     storeAsApp('last-plan', plan);
-    if (view) storeAsApp('map-view', view);
   }
-  const VIEW = { lat: 41.5, lon: 2.5, zoom: 7 };
-  const savedView = (owner: { lookup(name: string): unknown }) =>
-    (owner.lookup('service:last-visit') as LastVisitService).view;
+
+  /** The map's view the URL holds, as [south, west, north, east]. */
+  function view() {
+    const raw = new URLSearchParams(currentURL().split('?')[1]).get('view');
+    return raw === null ? undefined : parseView(raw);
+  }
 
   test('opening Forkcast with nothing in the address picks up the last settings', async function (assert) {
     leftAt('kmPerDay=120&speed=18');
@@ -35,19 +36,33 @@ module('Acceptance | last visit', function (hooks) {
     assert.strictEqual(storedByApp('last-plan'), 'kmPerDay=90');
   });
 
-  test('the map opens where it was left instead of fitting the route', async function (assert) {
-    leftAt('', VIEW);
+  test('the last view comes back with the last settings', async function (assert) {
+    leftAt('view=46.3~7.8~46.7~8.2');
     await visit('/');
-    // Leaflet puts the centre on a whole pixel, ~0.01° at this zoom.
-    const view = savedView(this.owner)!;
-    closeTo(assert, view.lat, VIEW.lat, 1);
-    closeTo(assert, view.lon, VIEW.lon, 1);
-    assert.strictEqual(view.zoom, VIEW.zoom);
+    assert.deepEqual(view(), [46.3, 7.8, 46.7, 8.2]);
   });
 
-  test('a link with settings fits its route instead', async function (assert) {
-    leftAt('', VIEW);
-    await visit('/?kmPerDay=100');
-    assert.notDeepEqual(savedView(this.owner), VIEW);
+  test('picking a route sets the view to it', async function (assert) {
+    await visit('/');
+    assert.strictEqual(view(), undefined, 'none at first: Europe');
+    await select('#route-1', 'ev6');
+    const [, w, , e] = view()!;
+    assert.true(w < -1, `as far west as the Atlantic: ${w}`);
+    assert.true(e > 28, `as far east as the Black Sea: ${e}`);
+  });
+
+  test('adding and removing routes fits them all; turning one round leaves it', async function (assert) {
+    await visit('/?routeIds=interlaken-malaga');
+    await select('#add-route', 'ev15');
+    const both = view()!;
+    assert.true(both[2] > 51, 'as far north as the Rhine’s mouth');
+
+    await click('[aria-label="Ride Interlaken – Málaga the other way"]');
+    assert.deepEqual(view(), both, 'turning round keeps the view');
+
+    await click('[aria-label="Remove EuroVelo 15 – Rhine Cycle Route"]');
+    const [south, , north] = view()!;
+    assert.true(south > 35, `only Interlaken – Málaga: ${south}°N…`);
+    assert.true(north < 48, `…${north}°N`);
   });
 });

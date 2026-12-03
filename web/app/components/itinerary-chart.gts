@@ -28,7 +28,7 @@ import {
   fmtUsual,
   fmtUsualTitle,
 } from 'forkcast/utils/format';
-import { focusRing, title } from 'forkcast/utils/classes';
+import { focusRing, title as titleClass } from 'forkcast/utils/classes';
 
 const COL = 18; // px per day
 const NUM_Y = 10; // baseline of the day numbers
@@ -110,6 +110,8 @@ interface Column {
   day: TripDay;
   x: number;
   isHighlighted: boolean;
+  /** The column is today's date (a trip that has started). */
+  isToday: boolean;
   /** Set on the first day of a month after the trip's first: its name, for the line before it */
   monthStart?: string;
 }
@@ -189,14 +191,23 @@ export default class ItineraryChart extends Component<{
   get range(): [number, number] {
     let lo = Infinity;
     let hi = -Infinity;
+    // Each value on its own: a day can have its high but not its night's low
+    // (a stop in a square still loading, or over the sea), and one NaN in
+    // Math.min would turn the whole range into NaN.
+    const take = (t: number, side: 'lo' | 'hi') => {
+      if (Number.isNaN(t)) return;
+      if (side === 'lo') lo = Math.min(lo, t);
+      else hi = Math.max(hi, t);
+    };
     for (const { trip } of this.args.rows) {
       for (const d of trip.days) {
         if (Number.isNaN(d.weather.high)) continue;
         const [warm, cold] = usual(d);
-        lo = Math.min(lo, d.weather.low, d.nightLow);
-        hi = Math.max(hi, d.weather.high);
-        if (!Number.isNaN(cold)) lo = Math.min(lo, cold);
-        if (!Number.isNaN(warm)) hi = Math.max(hi, warm);
+        take(d.weather.low, 'lo');
+        take(d.nightLow, 'lo');
+        take(cold, 'lo');
+        take(d.weather.high, 'hi');
+        take(warm, 'hi');
       }
     }
     if (!Number.isFinite(lo)) return [0, 20];
@@ -272,12 +283,14 @@ export default class ItineraryChart extends Component<{
   }
 
   get columns(): Column[] {
+    const today = new Date().toDateString();
     return this.days.map((day, i) => {
       const prev = this.days[i - 1];
       return {
         day,
         x: colX(day.n),
         isHighlighted: this.planner.highlightedDay === day.n,
+        isToday: day.date.toDateString() === today,
         monthStart:
           prev !== undefined && prev.date.getMonth() !== day.date.getMonth()
             ? fmtMonth(day.date)
@@ -317,7 +330,12 @@ export default class ItineraryChart extends Component<{
   bar(band: Band, day: TripDay): Bar {
     const noData = Number.isNaN(day.weather.high);
     const high = noData ? 0 : day.weather.high;
-    const low = noData ? 0 : Math.min(day.weather.low, day.nightLow);
+    // The night's low can be missing where the day's isn't (see range).
+    const low = noData
+      ? 0
+      : Number.isNaN(day.nightLow)
+        ? day.weather.low
+        : Math.min(day.weather.low, day.nightLow);
     const [warm, cold] = usual(day);
     const range =
       noData || Number.isNaN(warm) || Number.isNaN(cold)
@@ -369,7 +387,31 @@ export default class ItineraryChart extends Component<{
     });
   }
 
-  select = (day: TripDay) => this.planner.toggleDay(day);
+  get todayHeight() {
+    return this.height - 1.5;
+  }
+
+  select = (day: TripDay) => this.planner.highlightDay(day);
+
+  /** A double click on a column: the map zooms to that day's stretch of the
+   * route whose band was clicked (the first, above the bands). */
+  zoom = (day: TripDay, event: MouseEvent) => {
+    const svg = (event.currentTarget as SVGElement).ownerSVGElement;
+    if (!svg) return;
+    // In the chart's own units, whatever scale it's drawn at.
+    const toChart = svg.getScreenCTM()?.inverse();
+    if (!toChart) return;
+    const { y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(
+      toChart,
+    );
+    const i = Math.max(
+      0,
+      this.bands.findLastIndex((b) => y >= b.top),
+    );
+    const row = this.args.rows[i];
+    const own = row?.trip.days[day.n - 1];
+    if (row?.ride.route && own) this.planner.zoomToDay(row.ride.route, own);
+  };
 
   /** A column's background: the selected day, else a rest day's shading, else
    * a tint on hover. */
@@ -426,7 +468,7 @@ export default class ItineraryChart extends Component<{
           buttons on the right of the same line; the day's table under them,
           the panel's whole width. }}
       <div class="flex min-h-8 items-center justify-between gap-3">
-        <p class="{{title}} min-w-0" aria-hidden="true">{{#if
+        <p class="{{titleClass}} min-w-0" aria-hidden="true">{{#if
             this.comparison.length
           }}{{this.detailTitle}}{{else if
             this.offTripNote
@@ -623,14 +665,15 @@ export default class ItineraryChart extends Component<{
               >{{p.label}}</text>
             </g>
           {{/each}}
-          {{#each this.columns as |c|}}
+          {{#each this.columns key="x" as |c|}}
             {{! Clicking a column picks its day on every route; keyboards use
                 the slider above. }}
             {{! template-lint-disable no-invalid-interactive }}
             <g
-              class="group cursor-pointer"
+              class="group cursor-pointer select-none"
               aria-hidden="true"
               {{on "click" (fn this.select c.day)}}
+              {{on "dblclick" (fn this.zoom c.day)}}
             >
               <rect
                 x={{c.x}}
@@ -639,6 +682,21 @@ export default class ItineraryChart extends Component<{
                 height={{this.height}}
                 class={{this.hitClass c}}
               />
+              {{! Today, outlined in the blue of the date picker's Today
+                  button. }}
+              {{#if c.isToday}}
+                <rect
+                  x={{c.x}}
+                  y="0.75"
+                  width={{this.colW}}
+                  height={{this.todayHeight}}
+                  rx="3"
+                  class="wt-today fill-none stroke-primary"
+                  stroke-width="1.5"
+                >
+                  <title>Today</title>
+                </rect>
+              {{/if}}
               {{#if c.monthStart}}
                 <line
                   x1={{c.x}}

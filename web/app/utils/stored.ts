@@ -4,7 +4,7 @@ import { TrackedObject } from 'tracked-built-ins';
 // privacy rule in CLAUDE.md). A property marked `@stored` works like
 // `@tracked` and also survives a reload:
 //
-//   @stored('map-view', parseView) view?: MapView;
+//   @stored('chart-size', isChartSize) chartSize: ChartSize = 'small';
 //
 // Each is one JSON value under `storage.prefix + key`. What's read back is
 // checked by `parse`; anything it rejects (undefined) leaves the default.

@@ -7,9 +7,12 @@ import {
   findAll,
   visit,
 } from '@ember/test-helpers';
-import { setupApplicationTest, storeAsApp } from 'forkcast/tests/helpers';
+import { setupApplicationTest } from 'forkcast/tests/helpers';
 import { button, field } from 'forkcast/tests/helpers/find';
 import { isoDate } from 'forkcast/utils/settings';
+
+/** A link's view of the central Alps, close enough for town names. */
+const ALPS = '45.5~6.5~47.5~9.5';
 
 /** The summary's value for a label, e.g. "Days". */
 const summary = (label: string) =>
@@ -187,25 +190,23 @@ module('Acceptance | planner', function (hooks) {
   test('city names: the 10 biggest per country, the big ones, or none', async function (assert) {
     const places = () => findAll('.leaflet-labels-pane .wt-place').length;
     // Zoomed in on the Alps, past where only capitals are named.
-    storeAsApp('map-view', { lat: 46.5, lon: 8, zoom: 7 });
-    await visit('/');
+    await visit(`/?view=${ALPS}`);
     const top10 = places();
     assert.ok(top10 > 0, 'the 10 biggest per country show at first');
     await click(button('500k+'));
-    assert.strictEqual(currentURL(), '/?cities=big');
+    assert.strictEqual(currentURL(), `/?cities=big&view=${ALPS}`);
     assert.notStrictEqual(places(), top10, 'a different set of towns');
     assert.dom('.leaflet-labels-pane .wt-place').exists();
     const off = findAll('[aria-label="City names shown"] button').find(
       (b) => b.textContent?.trim() === 'Off',
     )!;
     await click(off);
-    assert.strictEqual(currentURL(), '/?cities=off');
+    assert.strictEqual(currentURL(), `/?cities=off&view=${ALPS}`);
     assert.dom('.leaflet-labels-pane .wt-place').doesNotExist();
   });
 
   test('zoomed out on the continent, only the capitals are named', async function (assert) {
-    storeAsApp('map-view', { lat: 50, lon: 10, zoom: 5 });
-    await visit('/');
+    await visit('/?view=40~0~60~20');
     const places = findAll('.leaflet-labels-pane .wt-place');
     assert.ok(places.length > 20, 'the capitals');
     assert.true(places.every((p) => p.classList.contains('is-capital')));

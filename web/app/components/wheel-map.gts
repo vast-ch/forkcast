@@ -6,7 +6,7 @@ import L from 'leaflet';
 import type Owner from '@ember/owner';
 import type AtlasService from 'forkcast/services/atlas';
 import type PlannerService from 'forkcast/services/planner';
-import type LastVisitService from 'forkcast/services/last-visit';
+import type { ZoomRequest } from 'forkcast/services/planner';
 import {
   dayAtKm,
   milestones,
@@ -29,6 +29,7 @@ import {
   isPlaceShown,
 } from 'forkcast/utils/layers';
 import { pointAt, type Route } from 'forkcast/utils/route';
+import { parseView } from 'forkcast/utils/settings';
 import type ClimateGrid from 'forkcast/utils/climate';
 import {
   climateOn,
@@ -71,11 +72,24 @@ const PLACE = `wt-place ${LABEL_TEXT} [&>span]:top-[-0.6em] [&>span]:left-[5px] 
 /** A date over a night stop: a small tag just above the pin. */
 const STOP_DATE = `wt-stop-date ${LABEL_TEXT} [&>span]:bottom-2 [&>span]:left-0 [&>span]:-translate-x-1/2 [&>span]:rounded [&>span]:bg-wt-ink/85 [&>span]:px-1 [&>span]:text-[10px] [&>span]:leading-normal [&>span]:font-semibold [&>span]:text-white`;
 
-/** Where the map opens the first time: Europe. */
-const FIRST_VIEW: L.LatLngBoundsExpression = [
+/** Where the map opens when the link has no `view`: Europe. */
+const FIRST_VIEW: [[number, number], [number, number]] = [
   [35, -12],
   [70, 35],
 ];
+
+/** The bounds the `view` setting names, else Europe. */
+function viewBounds(view: string): L.LatLngBounds {
+  const v = parseView(view);
+  return L.latLngBounds(
+    v
+      ? [
+          [v[0], v[1]],
+          [v[2], v[3]],
+        ]
+      : FIRST_VIEW,
+  );
+}
 
 /** Rasters already drawn, per grid: by layer, week, metric. */
 const rasters = new WeakMap<ClimateGrid, Map<string, Raster>>();
@@ -156,6 +170,10 @@ interface MapState {
   sketch: { lat: number; lon: number }[];
   drawn: { lat: number; lon: number }[];
   highlightedDay?: number;
+  /** Where the map opens and goes when the routes change (see `view` in settings) */
+  view: string;
+  /** A stretch to fit the map to (a double click on the day chart) */
+  zoom?: ZoomRequest;
   /** Dates over the night stops */
   dates: Milestones;
   /** Map details switched on in the Map section */
@@ -214,8 +232,6 @@ class LeafletModifier extends Modifier<LeafletSignature> {
   lastState?: MapState;
   /** The view to keep while the layout settles (see setup), and until when. */
   settle?: { apply: () => void; until: number };
-  /** Opened where the last visit left the map: don't fit the first route. */
-  isResumed = false;
   cleanups: (() => void)[] = [];
 
   constructor(
@@ -260,15 +276,9 @@ class LeafletModifier extends Modifier<LeafletSignature> {
       worldCopyJump: false,
       attributionControl: true,
     });
-    const lastVisit = this.owner?.lastVisit;
-    const view = lastVisit?.isResuming ? lastVisit.view : undefined;
-    if (lastVisit) lastVisit.isResuming = false;
-    if (view) {
-      this.keep(() => map.setView([view.lat, view.lon], view.zoom));
-      this.isResumed = true;
-    } else {
-      map.fitBounds(FIRST_VIEW);
-    }
+    // A first view, so layers can be added; sync fits the link's `view`.
+    // Not animated: the animation would end after that fit and undo it.
+    map.fitBounds(FIRST_VIEW, { animate: false });
     map.attributionControl.setPrefix(false);
     // The two notices the route data's licences (ODbL) want next to the map;
     // every credit and licence in full is on the help page, one click away.
@@ -298,14 +308,6 @@ class LeafletModifier extends Modifier<LeafletSignature> {
     });
     map.on('dblclick', () => this.owner?.onDoubleClick());
     map.on('moveend', () => {
-      // Remember the view for next time (see LastVisitService).
-      const c = map.getCenter();
-      if (this.owner)
-        this.owner.lastVisit.view = {
-          lat: Math.round(c.lat * 1e4) / 1e4,
-          lon: Math.round(c.lng * 1e4) / 1e4,
-          zoom: map.getZoom(),
-        };
       if (this.lastState) this.sync(this.lastState);
     });
     this.map = map;
@@ -520,9 +522,9 @@ class LeafletModifier extends Modifier<LeafletSignature> {
   }
 
   /** Fit the view to `bounds`, and keep it fitted while the layout settles. */
-  fitTo(bounds: L.LatLngBounds) {
+  fitTo(bounds: L.LatLngBounds, maxZoom?: number, animate = true) {
     this.map!.invalidateSize();
-    this.keep(() => this.map!.fitBounds(bounds, FIT));
+    this.keep(() => this.map!.fitBounds(bounds, { ...FIT, maxZoom, animate }));
   }
 
   /** Cells per rain dot (or emoji), so they are at least `px` apart at the current zoom. */
@@ -694,17 +696,24 @@ class LeafletModifier extends Modifier<LeafletSignature> {
         }).addTo(group);
       }
     });
-    const loaded = routes.filter((r) => r !== undefined);
-    if (
-      loaded.length &&
-      this.changed(
-        'fitted',
-        loaded.map((r) => r.id),
-      )
-    ) {
-      if (this.isResumed) this.isResumed = false;
-      else
-        this.fitTo(L.latLngBounds(loaded.flatMap((r) => r.points.map(latLng))));
+    // The link's view: where the map opens, and where it goes when the
+    // routes picked change (the planner writes it then, and only then).
+    // Opening, it jumps there; later changes glide.
+    const isOpening = !('view' in this.last);
+    if (this.changed('view', s.view))
+      this.fitTo(viewBounds(s.view), undefined, !isOpening);
+
+    // A day's stretch asked for from the chart, no closer than a town and
+    // its surroundings, so a rest day (a single point) isn't zoomed all the
+    // way in.
+    if (s.zoom && this.changed('zoom', s.zoom)) {
+      const { route, fromKm, toKm } = s.zoom;
+      const seg = route.points.filter((p) => p.km >= fromKm && p.km <= toKm);
+      const ends = [pointAt(route.points, fromKm), pointAt(route.points, toKm)];
+      // Padded so the stretch spans about a thirteenth of the map, with the
+      // country around it in view.
+      const bounds = L.latLngBounds([...ends, ...seg].map(latLng));
+      this.fitTo(bounds.pad(6.2), 10);
     }
 
     // Every route's start and night stops, and its selected day's stretch.
@@ -974,7 +983,6 @@ interface WheelMapSignature {
 export default class WheelMap extends Component<WheelMapSignature> {
   @service declare atlas: AtlasService;
   @service declare planner: PlannerService;
-  @service('last-visit') declare lastVisit: LastVisitService;
 
   get state(): MapState {
     const p = this.planner;
@@ -998,6 +1006,8 @@ export default class WheelMap extends Component<WheelMapSignature> {
       sketch: [...p.sketch],
       drawn: p.drawn,
       highlightedDay: p.highlightedDay,
+      view: p.view,
+      zoom: p.zoom,
       dates: p.dates,
       details: Object.fromEntries(
         MAP_DETAILS.map(({ key }) => [key, p[key]]),
