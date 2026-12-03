@@ -5,6 +5,9 @@
 ### Added
 
 - A Directions column in the day's table: a little rider seen from above, heading the way the day goes, with a short arc on the side the wind comes from. Green when it's at your back, red when it's in your face, grey when it's across, and shades in between, so you see at a glance how the wind meets you instead of reading "headwind" or "crosswind". Point at the rider for it in words.
+- A new demo route, Alaska – Patagonia: from the Arctic Ocean at Deadhorse to Ushuaia, past the foot of the highest mountain of every mainland country on the way, after Tobias Renggli's "Across All Borders" ride. As far as Panama it's a qualified guess at the way he has already ridden, as of 3 December 2026; beyond Panama, what the rest of the route could look like, over the Andes. Boat crossings, like the Darién Gap, are drawn as straight lines.
+- On a trip that has already started, the day chart outlines today in blue, so you can see where you are.
+- Double-click a day in the chart to zoom the map to that day's ride. When comparing routes, double-click in a route's own row to zoom to that route.
 
 ### Changed
 
@@ -15,6 +18,9 @@
 ### Fixed
 
 - Picking a rest day now highlights, in purple, the triangle on the map where you spend it.
+- Reloading the page, or opening a shared link, shows the map where the routes are, instead of Europe. The link now remembers the map's view: it's set whenever you pick, add or remove a route, so a route on another continent opens there.
+- Clicking the day that's already picked in the day chart keeps it picked, instead of clearing the pick.
+- The day chart's temperature scale now stretches to fit every day of a long route. A single night stop whose weather hadn't loaded yet used to stop it at 0 to 20°C, cutting off colder nights and hotter days.
 
 ## 2026-11-20
 
