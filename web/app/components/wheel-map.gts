@@ -758,8 +758,12 @@ class LeafletModifier extends Modifier<LeafletSignature> {
           .addTo(group);
         for (const d of trip.days) {
           if (d.isRest) continue;
-          const hasRestNext = trip.days[d.n]?.isRest === true;
-          stop(d, d.n === s.highlightedDay, hasRestNext);
+          // The rest days that follow are spent at this stop too (days are
+          // numbered from 1, so trip.days[n] is the next one).
+          let lastHere = d.n;
+          while (trip.days[lastHere]?.isRest) lastHere++;
+          const hi = s.highlightedDay ?? 0;
+          stop(d, hi >= d.n && hi <= lastHere, lastHere > d.n);
         }
       }
       if (!s.highlightedDay) return;
