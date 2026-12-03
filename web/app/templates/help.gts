@@ -827,9 +827,9 @@ export default class Help extends Component<{
                 only. To share one, export it as a GPX file and send that.
               </p>
               <p>
-                The address keeps where the map shows your routes: it's set each
-                time you pick, add or remove a route, not when you pan or zoom,
-                so a reload or a link opens the map over them again.
+                The address keeps where the map is: wherever you pan and zoom
+                to, and when you pick, add or remove a route, all of them. A
+                reload or a link opens the map right there again.
               </p>
               <p>
                 This browser also remembers where you left off: your last plan.

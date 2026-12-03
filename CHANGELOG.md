@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Reloading the page, or opening a link, now shows the map exactly where you left it, panned and zoomed, instead of over Europe or over your routes. Picking routes or double-clicking a day still brings them into view, and the link remembers that too.
+
 ## 2026-12-03
 
 ### Added

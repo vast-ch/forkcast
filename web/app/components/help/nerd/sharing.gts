@@ -14,9 +14,10 @@ const NerdSharing: TOC<object> = <template>
           left out at its default; values that don't parse read as the default.
           Your own routes appear only as random UUIDs.
           <code>view</code>
-          is the picked routes' extent (south~west~north~east, to 0.01°),
-          written when the routes picked change, never on a pan or zoom; the map
-          fits it on load, else opens on Europe.</dd></div>
+          is what the map shows, zoom~latitude~longitude as OpenStreetMap's
+          links have it (to 0.0001°), written whenever the map comes to rest;
+          picking routes or double-clicking a day sets it to show them. Without
+          one the map opens on Europe.</dd></div>
       <div><dt>This browser</dt><dd>localStorage holds your routes (whole
           tracks, polyline-encoded with heights, plus a drawn route's clicks),
           and your last plan's query string. Nothing in it is ever sent.</dd></div>

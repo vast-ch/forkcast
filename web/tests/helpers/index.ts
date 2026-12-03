@@ -4,7 +4,9 @@ import {
   setupTest as upstreamSetupTest,
   type SetupTestOptions,
 } from 'ember-qunit';
-import { currentURL } from '@ember/test-helpers';
+import { currentURL, find } from '@ember/test-helpers';
+import type L from 'leaflet';
+import { mapOf } from 'forkcast/components/wheel-map';
 import { storage } from 'forkcast/utils/stored';
 
 /** Tests keep what the app stores in the browser under their own keys,
@@ -33,6 +35,18 @@ export function planURL(): string {
       b ? a : '',
     ) || '/'
   );
+}
+
+/** The Leaflet map on the page. */
+export function theMap(): L.Map {
+  return mapOf.get(find('.leaflet-container')!)!;
+}
+
+/** Whether the map is centred on `lat`, `lon`, to the pixel (as near as
+ * Leaflet places it). */
+export function isCentredOn(lat: number, lon: number): boolean {
+  const map = theMap();
+  return map.project(map.getCenter()).distanceTo(map.project([lat, lon])) < 1;
 }
 
 /** What the app stored under `key`. */

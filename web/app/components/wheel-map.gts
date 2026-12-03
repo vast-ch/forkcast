@@ -6,7 +6,6 @@ import L from 'leaflet';
 import type Owner from '@ember/owner';
 import type AtlasService from 'forkcast/services/atlas';
 import type PlannerService from 'forkcast/services/planner';
-import type { ZoomRequest } from 'forkcast/services/planner';
 import {
   dayAtKm,
   milestones,
@@ -29,7 +28,8 @@ import {
   isPlaceShown,
 } from 'forkcast/utils/layers';
 import { pointAt, type Route } from 'forkcast/utils/route';
-import { parseView } from 'forkcast/utils/settings';
+import { DEFAULTS } from 'forkcast/utils/settings';
+import { MAP_ZOOM, formatView, parseView } from 'forkcast/utils/view';
 import type ClimateGrid from 'forkcast/utils/climate';
 import {
   climateOn,
@@ -72,24 +72,8 @@ const PLACE = `wt-place ${LABEL_TEXT} [&>span]:top-[-0.6em] [&>span]:left-[5px] 
 /** A date over a night stop: a small tag just above the pin. */
 const STOP_DATE = `wt-stop-date ${LABEL_TEXT} [&>span]:bottom-2 [&>span]:left-0 [&>span]:-translate-x-1/2 [&>span]:rounded [&>span]:bg-wt-ink/85 [&>span]:px-1 [&>span]:text-[10px] [&>span]:leading-normal [&>span]:font-semibold [&>span]:text-white`;
 
-/** Where the map opens when the link has no `view`: Europe. */
-const FIRST_VIEW: [[number, number], [number, number]] = [
-  [35, -12],
-  [70, 35],
-];
-
-/** The bounds the `view` setting names, else Europe. */
-function viewBounds(view: string): L.LatLngBounds {
-  const v = parseView(view);
-  return L.latLngBounds(
-    v
-      ? [
-          [v[0], v[1]],
-          [v[2], v[3]],
-        ]
-      : FIRST_VIEW,
-  );
-}
+/** Each element's Leaflet map, for tests to move it as a rider would. */
+export const mapOf = new WeakMap<Element, L.Map>();
 
 /** Rasters already drawn, per grid: by layer, week, metric. */
 const rasters = new WeakMap<ClimateGrid, Map<string, Raster>>();
@@ -104,9 +88,6 @@ function cachedRaster(
   if (!r) byKey.set(key, (r = draw()));
   return r;
 }
-
-/** Room around a route when the map is fitted to it. */
-const FIT = { padding: [30, 30] as [number, number] };
 
 /** Tooltips that follow the pointer along a shape. */
 const STICKY_TIP: L.TooltipOptions = { sticky: true, direction: 'top' };
@@ -170,10 +151,8 @@ interface MapState {
   sketch: { lat: number; lon: number }[];
   drawn: { lat: number; lon: number }[];
   highlightedDay?: number;
-  /** Where the map opens and goes when the routes change (see `view` in settings) */
+  /** What the map shows (see `view` in settings) */
   view: string;
-  /** A stretch to fit the map to (a double click on the day chart) */
-  zoom?: ZoomRequest;
   /** Dates over the night stops */
   dates: Milestones;
   /** Map details switched on in the Map section */
@@ -201,13 +180,26 @@ interface MapRide {
 
 interface LeafletSignature {
   Element: HTMLDivElement;
-  Args: { Named: { map: WheelMap; state: MapState } };
+  Args: {
+    Named: {
+      map: WheelMap;
+      state: MapState;
+      /** The map has come to rest showing `view` (zoom~lat~lon). */
+      onMove: (view: string) => void;
+      /** The map's size in pixels has changed. */
+      onResize: (size: { width: number; height: number }) => void;
+    };
+  };
 }
 
 /** Owns the Leaflet instance; `modify` re-syncs layers whenever the state changes. */
 class LeafletModifier extends Modifier<LeafletSignature> {
   map?: L.Map;
   owner?: WheelMap;
+  /** The `view` setting, as last handed down. */
+  view = '';
+  onMove?: (view: string) => void;
+  onResize?: (size: { width: number; height: number }) => void;
   layers: {
     borders?: L.LayerGroup;
     land?: L.GeoJSON;
@@ -230,8 +222,6 @@ class LeafletModifier extends Modifier<LeafletSignature> {
   rainRenderer?: L.Canvas;
   netRenderer?: L.Canvas;
   lastState?: MapState;
-  /** The view to keep while the layout settles (see setup), and until when. */
-  settle?: { apply: () => void; until: number };
   cleanups: (() => void)[] = [];
 
   constructor(
@@ -259,26 +249,33 @@ class LeafletModifier extends Modifier<LeafletSignature> {
   modify(
     element: HTMLDivElement,
     _: [],
-    { map: owner, state }: LeafletSignature['Args']['Named'],
+    { map: owner, state, onMove, onResize }: LeafletSignature['Args']['Named'],
   ) {
     this.owner = owner;
-    if (!this.map) this.setup(element);
+    this.onMove = onMove;
+    this.onResize = onResize;
+    if (!this.map) this.setup(element, state.view);
+    // The setting changed: go there, unless the map's already there (it
+    // reported this view itself).
+    if (state.view !== this.view) {
+      this.view = state.view;
+      if (!this.isAt(state.view)) this.goTo(state.view);
+    }
     this.sync(state);
   }
 
-  setup(element: HTMLDivElement) {
+  setup(element: HTMLDivElement, view: string) {
+    // Opens where the link says; from then on `show` takes it there.
+    const [zoom, lat, lon] = parseView(view) ?? parseView(DEFAULTS.view)!;
     const map = L.map(element, {
-      center: [20, 0],
-      zoom: 3,
-      minZoom: 3,
-      maxZoom: 11,
+      center: [lat, lon],
+      zoom,
+      minZoom: MAP_ZOOM.min,
+      maxZoom: MAP_ZOOM.max,
       zoomSnap: 0.5,
       worldCopyJump: false,
       attributionControl: true,
     });
-    // A first view, so layers can be added; sync fits the link's `view`.
-    // Not animated: the animation would end after that fit and undo it.
-    map.fitBounds(FIRST_VIEW, { animate: false });
     map.attributionControl.setPrefix(false);
     // The two notices the route data's licences (ODbL) want next to the map;
     // every credit and licence in full is on the help page, one click away.
@@ -308,16 +305,18 @@ class LeafletModifier extends Modifier<LeafletSignature> {
     });
     map.on('dblclick', () => this.owner?.onDoubleClick());
     map.on('moveend', () => {
+      // Moved off the setting's view (dragged, zoomed): say where to.
+      if (!this.isAt(this.view)) this.onMove?.(this.viewNow());
       if (this.lastState) this.sync(this.lastState);
     });
     this.map = map;
+    mapOf.set(element, map);
     // The container keeps resizing while the page lays out (the day chart
-    // appears under it a moment later); keep the map sized and the fit right.
+    // appears under it a moment later); the map keeps its centre.
     const ro = new ResizeObserver(() => {
       map.invalidateSize();
-      if (this.settle && performance.now() < this.settle.until) {
-        this.settle.apply();
-      }
+      const { x: width, y: height } = map.getSize();
+      this.onResize?.({ width, height });
     });
     ro.observe(element);
     this.cleanups.push(
@@ -515,16 +514,30 @@ class LeafletModifier extends Modifier<LeafletSignature> {
     return !same;
   }
 
-  /** Set the view with `apply`, and keep it while the layout settles. */
-  keep(apply: () => void) {
-    this.settle = { apply, until: performance.now() + 2000 };
-    apply();
+  /** What the map shows, as the `view` setting has it. */
+  viewNow(): string {
+    const c = this.map!.getCenter();
+    return formatView([this.map!.getZoom(), c.lat, c.lng]);
   }
 
-  /** Fit the view to `bounds`, and keep it fitted while the layout settles. */
-  fitTo(bounds: L.LatLngBounds, maxZoom?: number, animate = true) {
-    this.map!.invalidateSize();
-    this.keep(() => this.map!.fitBounds(bounds, { ...FIT, maxZoom, animate }));
+  /** Whether the map shows `view`, to the pixel (Leaflet keeps its position
+   * in whole pixels, so a view read back can differ in the last decimals). */
+  isAt(view: string): boolean {
+    const v = parseView(view);
+    if (!v) return true;
+    const map = this.map!;
+    const [zoom, lat, lon] = v;
+    const off = map
+      .project(map.getCenter())
+      .distanceTo(map.project([lat, lon]));
+    return map.getZoom() === zoom && off < 1;
+  }
+
+  /** Jump to `view`. A jump, not a glide: it lands at once, exactly where
+   * the setting says, so nothing is left in between to report or interrupt. */
+  goTo(view: string) {
+    const [zoom, lat, lon] = parseView(view)!;
+    this.map!.setView([lat, lon], zoom, { animate: false });
   }
 
   /** Cells per rain dot (or emoji), so they are at least `px` apart at the current zoom. */
@@ -696,26 +709,6 @@ class LeafletModifier extends Modifier<LeafletSignature> {
         }).addTo(group);
       }
     });
-    // The link's view: where the map opens, and where it goes when the
-    // routes picked change (the planner writes it then, and only then).
-    // Opening, it jumps there; later changes glide.
-    const isOpening = !('view' in this.last);
-    if (this.changed('view', s.view))
-      this.fitTo(viewBounds(s.view), undefined, !isOpening);
-
-    // A day's stretch asked for from the chart, no closer than a town and
-    // its surroundings, so a rest day (a single point) isn't zoomed all the
-    // way in.
-    if (s.zoom && this.changed('zoom', s.zoom)) {
-      const { route, fromKm, toKm } = s.zoom;
-      const seg = route.points.filter((p) => p.km >= fromKm && p.km <= toKm);
-      const ends = [pointAt(route.points, fromKm), pointAt(route.points, toKm)];
-      // Padded so the stretch spans about a thirteenth of the map, with the
-      // country around it in view.
-      const bounds = L.latLngBounds([...ends, ...seg].map(latLng));
-      this.fitTo(bounds.pad(6.2), 10);
-    }
-
     // Every route's start and night stops, and its selected day's stretch.
     const trips = s.rides.map((r) => r.trip);
     this.layer('stops', [...trips, s.highlightedDay], (group) => {
@@ -1007,7 +1000,6 @@ export default class WheelMap extends Component<WheelMapSignature> {
       drawn: p.drawn,
       highlightedDay: p.highlightedDay,
       view: p.view,
-      zoom: p.zoom,
       dates: p.dates,
       details: Object.fromEntries(
         MAP_DETAILS.map(({ key }) => [key, p[key]]),
@@ -1079,6 +1071,16 @@ export default class WheelMap extends Component<WheelMapSignature> {
     this.planner.hover = { lat, lon, climate, onRoute, square };
   };
 
+  /** The map came to rest: the link keeps where. */
+  moved = (view: string) => {
+    this.planner.view = view;
+  };
+
+  /** The map's size changed: the planner zooms to boxes with it. */
+  resized = (size: { width: number; height: number }) => {
+    this.planner.mapSize = size;
+  };
+
   onLeave = () => {
     this.planner.hover = undefined;
   };
@@ -1116,7 +1118,12 @@ export default class WheelMap extends Component<WheelMapSignature> {
     <div
       class="h-full w-full bg-wt-sea font-body [&_.leaflet-relief-pane]:mix-blend-multiply [&_.leaflet-tooltip]:text-[12px] max-desktop:[&_.leaflet-control-attribution]:text-[9px] max-desktop:[&_.leaflet-control-attribution]:leading-[1.3] motion-reduce:[&.leaflet-zoom-anim_.leaflet-zoom-animated]:transition-none!"
       aria-label="Map of the climate around {{this.weekLabel}} and routes"
-      {{LeafletModifier map=this state=this.state}}
+      {{LeafletModifier
+        map=this
+        state=this.state
+        onMove=this.moved
+        onResize=this.resized
+      }}
       ...attributes
     ></div>
   </template>

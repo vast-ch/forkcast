@@ -1,15 +1,17 @@
 import { module, test } from 'qunit';
 import {
   click,
+  currentURL,
   find,
   findAll,
   select,
   triggerEvent,
   visit,
 } from '@ember/test-helpers';
-import { planURL, setupApplicationTest } from 'forkcast/tests/helpers';
+import { planURL, setupApplicationTest, theMap } from 'forkcast/tests/helpers';
 import { ROUTE_COLORS } from 'forkcast/services/planner';
 import { isoDate } from 'forkcast/utils/settings';
+import { boxOf } from 'forkcast/utils/route';
 import { addDays } from 'forkcast/utils/itinerary';
 
 /** The map's lines drawn in a colour. */
@@ -199,18 +201,28 @@ module('Acceptance | compare routes', function (hooks) {
       return r.top + r.height / 2;
     };
 
+    /** Whether the map, and so the link, is on day 3 of ride `i`: that
+     * day's stretch centred, near enough (the zoom is in half steps). */
+    const onDay3 = (i: number) => {
+      const day = planner.trips[i]!.days[2]!;
+      const points = planner.rides[i]!.route!.points;
+      const [s, w, n, e] = boxOf(
+        points.filter((p) => p.km >= day.fromKm && p.km <= day.toKm),
+      )!;
+      const middle = theMap().latLngToContainerPoint([
+        (s + n) / 2,
+        (w + e) / 2,
+      ]);
+      const centre = theMap().getSize().divideBy(2);
+      return middle.distanceTo(centre) < 10 && currentURL().includes('view=');
+    };
+
     await triggerEvent(column(3), 'dblclick', { clientY: band(1) });
-    const day3 = planner.trips[1]!.days[2]!;
-    assert.strictEqual(planner.zoom?.route.id, 'ev15', 'the second route');
-    assert.strictEqual(planner.zoom?.fromKm, day3.fromKm);
-    assert.strictEqual(planner.zoom?.toKm, day3.toKm);
+    assert.true(onDay3(1), 'the second route’s day 3, in the link');
+    assert.false(onDay3(0));
 
     await triggerEvent(column(3), 'dblclick', { clientY: band(0) });
-    assert.strictEqual(
-      planner.zoom?.route.id,
-      'interlaken-malaga',
-      'the first',
-    );
+    assert.true(onDay3(0), 'and the first’s');
   });
 
   test('a trip under way outlines today', async function (assert) {

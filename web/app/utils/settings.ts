@@ -1,3 +1,4 @@
+import { parseView } from 'forkcast/utils/view';
 import { LAST_WEEK, weekOfDate } from './weeks';
 import {
   CLIMATES,
@@ -54,11 +55,10 @@ export const DEFAULTS = {
    */
   routeIds: '',
   /**
-   * Where the map opens: the picked routes' extent, south~west~north~east in
-   * degrees, written whenever the routes picked change (and only then, not
-   * on every pan); '' means Europe.
+   * What the map shows, zoom~lat~lon as OpenStreetMap's links have it,
+   * written whenever the map moves; Europe by default.
    */
-  view: '',
+  view: '4~50~10',
   /** First day of the trip; today by default */
   start: isoDate(),
   kmPerDay: 80,
@@ -89,24 +89,6 @@ export function inLimits(key: LimitedKey, v: number): boolean {
     v <= l.max &&
     (!l.isInteger || Number.isInteger(v))
   );
-}
-
-/** The `view` setting's extent as [south, west, north, east], or undefined if it isn't one. */
-export function parseView(
-  v: string,
-): [number, number, number, number] | undefined {
-  const parts = v.split('~').map(Number);
-  if (parts.length !== 4 || parts.some((x) => !Number.isFinite(x)))
-    return undefined;
-  const [s, w, n, e] = parts as [number, number, number, number];
-  const fits =
-    Math.abs(s) <= 90 &&
-    Math.abs(n) <= 90 &&
-    s <= n &&
-    Math.abs(w) <= 180 &&
-    Math.abs(e) <= 180 &&
-    w <= e;
-  return fits ? [s, w, n, e] : undefined;
 }
 
 /** A date as the date input and the URL hold it: yyyy-mm-dd. */
@@ -153,8 +135,7 @@ export const PARSE: { [K in SettingKey]: Parse<(typeof DEFAULTS)[K]> } = {
   rainMetric: oneOf(['days', 'mm'] as const),
   rainThreshold: oneOf(RAIN_THRESHOLDS),
   routeIds: isRouteList,
-  view: (v) =>
-    typeof v === 'string' && (v === '' || parseView(v)) ? v : undefined,
+  view: (v) => (typeof v === 'string' && parseView(v) ? v : undefined),
   start: (v) => (typeof v === 'string' && isIsoDate(v) ? v : undefined),
   kmPerDay: inRange('kmPerDay'),
   speed: inRange('speed'),

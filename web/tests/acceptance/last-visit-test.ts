@@ -1,11 +1,12 @@
 import { module, test } from 'qunit';
 import { click, currentURL, select, visit } from '@ember/test-helpers';
 import {
+  isCentredOn,
   setupApplicationTest,
+  theMap as map,
   storeAsApp,
   storedByApp,
 } from 'forkcast/tests/helpers';
-import { parseView } from 'forkcast/utils/settings';
 
 module('Acceptance | last visit', function (hooks) {
   setupApplicationTest(hooks);
@@ -13,12 +14,6 @@ module('Acceptance | last visit', function (hooks) {
   /** What an earlier visit left in storage. */
   function leftAt(plan: string) {
     storeAsApp('last-plan', plan);
-  }
-
-  /** The map's view the URL holds, as [south, west, north, east]. */
-  function view() {
-    const raw = new URLSearchParams(currentURL().split('?')[1]).get('view');
-    return raw === null ? undefined : parseView(raw);
   }
 
   test('opening Forkcast with nothing in the address picks up the last settings', async function (assert) {
@@ -36,33 +31,39 @@ module('Acceptance | last visit', function (hooks) {
     assert.strictEqual(storedByApp('last-plan'), 'kmPerDay=90');
   });
 
-  test('the last view comes back with the last settings', async function (assert) {
-    leftAt('view=46.3~7.8~46.7~8.2');
+  test('the map comes back where it was left', async function (assert) {
+    leftAt('view=9~46.5~8');
     await visit('/');
-    assert.deepEqual(view(), [46.3, 7.8, 46.7, 8.2]);
+    assert.strictEqual(map().getZoom(), 9);
+    assert.true(isCentredOn(46.5, 8), 'centred');
   });
 
-  test('picking a route sets the view to it', async function (assert) {
-    await visit('/');
-    assert.strictEqual(view(), undefined, 'none at first: Europe');
-    await select('#route-1', 'ev6');
-    const [, w, , e] = view()!;
-    assert.true(w < -1, `as far west as the Atlantic: ${w}`);
-    assert.true(e > 28, `as far east as the Black Sea: ${e}`);
-  });
-
-  test('adding and removing routes fits them all; turning one round leaves it', async function (assert) {
+  test('picking, adding and removing routes shows them all; turning one round stays put', async function (assert) {
     await visit('/?routeIds=interlaken-malaga');
+    const shows = (lat: number, lon: number) =>
+      map().getBounds().contains([lat, lon]);
+
+    await select('#route-1', 'ev6');
+    assert.true(shows(47.25, -2.0), 'EuroVelo 6 from the Atlantic…');
+    assert.true(shows(44.2, 28.4), '…to the Black Sea');
+
     await select('#add-route', 'ev15');
-    const both = view()!;
-    assert.true(both[2] > 51, 'as far north as the Rhine’s mouth');
+    assert.true(shows(51.98, 4.12), 'and the Rhine’s mouth');
+    const view = currentURL().match(/view=([^&]*)/)![1];
 
-    await click('[aria-label="Ride Interlaken – Málaga the other way"]');
-    assert.deepEqual(view(), both, 'turning round keeps the view');
+    await click(
+      '[aria-label="Ride EuroVelo 6 – Atlantic – Black Sea the other way"]',
+    );
+    assert.strictEqual(
+      currentURL().match(/view=([^&]*)/)![1],
+      view,
+      'turning round keeps the view',
+    );
 
-    await click('[aria-label="Remove EuroVelo 15 – Rhine Cycle Route"]');
-    const [south, , north] = view()!;
-    assert.true(south > 35, `only Interlaken – Málaga: ${south}°N…`);
-    assert.true(north < 48, `…${north}°N`);
+    await click(
+      '[aria-label="Remove EuroVelo 6 – Atlantic – Black Sea (other way)"]',
+    );
+    assert.false(shows(44.2, 28.4), 'only EuroVelo 15 now');
+    assert.true(shows(51.98, 4.12));
   });
 });

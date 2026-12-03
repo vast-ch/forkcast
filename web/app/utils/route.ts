@@ -270,3 +270,24 @@ export function decodeTrack(
   }
   return out;
 }
+
+/** A box on the map: [south, west, north, east] in degrees. */
+export type Box = [number, number, number, number];
+
+/** The box around `points`, or undefined if there are none. */
+export function boxOf(
+  points: Iterable<{ lat: number; lon: number }>,
+): Box | undefined {
+  let box: Box | undefined;
+  for (const { lat, lon } of points) {
+    box = box
+      ? [
+          Math.min(box[0], lat),
+          Math.min(box[1], lon),
+          Math.max(box[2], lat),
+          Math.max(box[3], lon),
+        ]
+      : [lat, lon, lat, lon];
+  }
+  return box;
+}

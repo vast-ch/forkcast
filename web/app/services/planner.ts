@@ -21,9 +21,12 @@ import {
   type TripDay,
 } from 'forkcast/utils/itinerary';
 import {
+  boxOf,
   decodeTrack,
+  pointAt,
   reversed,
   withDistances,
+  type Box,
   type Route,
   type RoutePoint,
 } from 'forkcast/utils/route';
@@ -35,6 +38,7 @@ import {
   type LimitedKey,
   type SettingKey,
 } from 'forkcast/utils/settings';
+import { viewShowing } from 'forkcast/utils/view';
 import { WEEKS, weekOfDate, type WeekSlot } from 'forkcast/utils/weeks';
 import { stored } from 'forkcast/utils/stored';
 
@@ -245,12 +249,6 @@ export interface RouteChoice {
  * All planner state. Settings are stored in the index controller's query
  * parameters (so they live in the URL); everything else here is transient.
  */
-/** A stretch of a route, from and to km along it, for the map to fit. */
-export interface ZoomRequest {
-  route: Route;
-  fromKm: number;
-  toKm: number;
-}
 
 export default class PlannerService extends Service {
   @service declare atlas: AtlasService;
@@ -271,9 +269,9 @@ export default class PlannerService extends Service {
   @tracked editingId?: string;
   /** The name in the editor while drawing or editing; applied on save. */
   @tracked draftName = '';
-  /** A stretch of a route for the map to fit, asked for by a double click on
-   * the day chart; a new object each time, so the same day can be asked again. */
-  @tracked zoom?: ZoomRequest;
+  /** The map's size in pixels, as it reports it, to work out the zoom that
+   * shows a box (see `#show`). */
+  @tracked mapSize = { width: 1000, height: 700 };
 
   /** How tall the day chart's bars are drawn: this screen's choice, so kept
    * in this browser rather than the plan's link. */
@@ -308,6 +306,7 @@ export default class PlannerService extends Service {
   @setting declare highlightedDay: number;
   /** The selected routes as the link has them ('' for the default); see `rides` */
   @setting declare routeIds: string;
+  /** What the map shows (zoom~lat~lon); the map writes it as it moves. */
   @setting declare view: string;
 
   /** The map's quarter-month, with its dates and position in the year. */
@@ -391,7 +390,17 @@ export default class PlannerService extends Service {
 
   /** Fit the map to day `day`'s stretch of `route` (where it's spent, on a rest day). */
   zoomToDay(route: Route, day: TripDay): void {
-    this.zoom = { route, fromKm: day.fromKm, toKm: day.toKm };
+    const { fromKm, toKm } = day;
+    const [s, w, n, e] = boxOf([
+      pointAt(route.points, fromKm),
+      pointAt(route.points, toKm),
+      ...route.points.filter((p) => p.km >= fromKm && p.km <= toKm),
+    ])!;
+    // Padded so the stretch spans about a thirteenth of the map, with the
+    // country around it in view; no closer than a town and its surroundings,
+    // so a rest day (a single point) isn't zoomed all the way in.
+    const [dLat, dLon] = [(n - s) * 6.2, (e - w) * 6.2];
+    this.#show([s - dLat, w - dLon, n + dLat, e + dLon], 10);
   }
 
   /** Highlight a trip day and show its week on the map. */
@@ -412,7 +421,6 @@ export default class PlannerService extends Service {
       this.rides.map((r) =>
         r === ride ? { id: r.id, isReversed: !r.isReversed } : r,
       ),
-      false,
     );
     if (index === 0) this.highlightedDay = 0;
   }
@@ -488,39 +496,32 @@ export default class PlannerService extends Service {
     return picked.map((r, i) => new Ride(this, r.id, r.isReversed, i));
   }
 
-  /**
-   * Write the selected routes to the URL: '' for the first preset alone; and,
-   * unless `fit` is false (a route only turned round), the map's view to
-   * show them all.
-   */
-  #setRides(rides: { id: string; isReversed: boolean }[], fit = true): void {
-    const keys = rides.map((r) => `${r.isReversed ? '!' : ''}${r.id}`);
-    this.routeIds = keys.join('~') === this.#defaultId ? '' : keys.join('~');
-    if (fit) this.view = this.#extentOf(rides.map((r) => r.id));
+  /** Write the selected routes to the URL ('' for the first preset alone)
+   * and the map's view to show them all. */
+  #pick(rides: { id: string; isReversed: boolean }[]): void {
+    this.#setRides(rides);
+    const box = boxOf(rides.flatMap((r) => this.#outline(r.id)));
+    if (box) this.#show(box);
   }
 
-  /** The routes' extent as the `view` setting holds it (south~west~north~east),
-   * from the overview for presets and the saved track for yours; '' if none
-   * is known. */
-  #extentOf(ids: string[]): string {
-    let [s, w, n, e] = [90, 180, -90, -180];
-    const take = (lat: number, lon: number) => {
-      s = Math.min(s, lat);
-      n = Math.max(n, lat);
-      w = Math.min(w, lon);
-      e = Math.max(e, lon);
-    };
-    for (const id of ids) {
-      const own = this.ownRoutes.find((r) => r.id === id);
-      if (own) {
-        for (const p of own.points) take(p.lat, p.lon);
-        continue;
-      }
-      const line = this.atlas.overview.find((r) => r.id === id);
-      line?.lat.forEach((lat, i) => take(lat, line.lon[i]!));
-    }
-    if (s > n) return '';
-    return [s, w, n, e].map((v) => v.toFixed(2)).join('~');
+  /** Write the selected routes to the URL: '' for the first preset alone. */
+  #setRides(rides: { id: string; isReversed: boolean }[]): void {
+    const keys = rides.map((r) => `${r.isReversed ? '!' : ''}${r.id}`);
+    this.routeIds = keys.join('~') === this.#defaultId ? '' : keys.join('~');
+  }
+
+  /** Set the map's view to show all of `box`, no closer than `maxZoom`. */
+  #show(box: Box, maxZoom?: number): void {
+    this.view = viewShowing(box, this.mapSize, maxZoom);
+  }
+
+  /** A route's shape, as far as it's known before its track loads: the
+   * overview's line for presets, the saved track for yours. */
+  #outline(id: string): { lat: number; lon: number }[] {
+    const own = this.ownRoutes.find((r) => r.id === id);
+    if (own) return own.points;
+    const line = this.atlas.overview.find((r) => r.id === id);
+    return line ? line.lat.map((lat, i) => ({ lat, lon: line.lon[i]! })) : [];
   }
 
   /** Room for another route to compare. */
@@ -636,7 +637,7 @@ export default class PlannerService extends Service {
    */
   async selectRoute(id: string): Promise<void> {
     const others = this.rides.slice(1).filter((r) => r.key !== id);
-    this.#setRides([{ id, isReversed: false }, ...others]);
+    this.#pick([{ id, isReversed: false }, ...others]);
     this.highlightedDay = 0;
     await this.loadSelected();
   }
@@ -650,7 +651,7 @@ export default class PlannerService extends Service {
     const taken = new Set(this.rides.map((r) => r.key));
     const isReversed = taken.has(id);
     if (isReversed && taken.has(`!${id}`)) return;
-    this.#setRides([...this.rides, { id, isReversed }]);
+    this.#pick([...this.rides, { id, isReversed }]);
     await this.loadSelected();
   }
 
@@ -667,9 +668,7 @@ export default class PlannerService extends Service {
     );
     const isReversed = taken.has(id);
     if (isReversed && taken.has(`!${id}`)) return;
-    this.#setRides(
-      this.rides.map((r) => (r === ride ? { id, isReversed } : r)),
-    );
+    this.#pick(this.rides.map((r) => (r === ride ? { id, isReversed } : r)));
     if (index === 0) this.highlightedDay = 0;
     await this.loadSelected();
   }
@@ -678,7 +677,7 @@ export default class PlannerService extends Service {
   removeRide(index: number): void {
     const rest = this.rides.filter((r) => r.index !== index);
     if (!rest.length) return;
-    this.#setRides(rest);
+    this.#pick(rest);
     if (index === 0) this.highlightedDay = 0;
   }
 
@@ -700,7 +699,7 @@ export default class PlannerService extends Service {
   }
 
   #selectOwn(id: string): void {
-    this.#setRides([{ id, isReversed: false }, ...this.rides.slice(1)]);
+    this.#pick([{ id, isReversed: false }, ...this.rides.slice(1)]);
     this.highlightedDay = 0;
   }
 
@@ -711,7 +710,7 @@ export default class PlannerService extends Service {
     const rest = this.rides.filter((r) => r.id !== id);
     if (rest.length === this.rides.length) return;
     if (this.rides[0]!.id === id) this.highlightedDay = 0;
-    this.#setRides(rest);
+    this.#pick(rest);
     void this.loadSelected();
   }
 

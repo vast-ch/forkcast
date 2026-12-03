@@ -12,7 +12,7 @@ import { button, field } from 'forkcast/tests/helpers/find';
 import { isoDate } from 'forkcast/utils/settings';
 
 /** A link's view of the central Alps, close enough for town names. */
-const ALPS = '45.5~6.5~47.5~9.5';
+const ALPS = '7~46.5~8';
 
 /** The summary's value for a label, e.g. "Days". */
 const summary = (label: string) =>
@@ -206,7 +206,7 @@ module('Acceptance | planner', function (hooks) {
   });
 
   test('zoomed out on the continent, only the capitals are named', async function (assert) {
-    await visit('/?view=40~0~60~20');
+    await visit('/?view=4.5~50~10');
     const places = findAll('.leaflet-labels-pane .wt-place');
     assert.ok(places.length > 20, 'the capitals');
     assert.true(places.every((p) => p.classList.contains('is-capital')));
