@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The help's Sharing and privacy page no longer promises that a link carries your whole plan: your own routes stay in your browser, so to share one, send its GPX file.
+
 ## 2026-11-20
 
 ### Changed

@@ -808,13 +808,8 @@ export default class Help extends Component<{
             <section id="sharing">
               <h2>Sharing and privacy</h2>
               <p>
-                Your plan lives in the page address: climate, week, map layers,
-                route, start date, distances, speed, rest pattern and the picked
-                day. Bookmark it or send the link, and the same plan opens
-                again. Settings left at their defaults are left out, so links
-                stay short. Your own routes are the exception: they're kept in
-                this browser, and a link only names one, so someone else opening
-                it is told to ask you for its GPX file.
+                Your own routes, drawn or imported, are kept in this browser
+                only. To share one, export it as a GPX file and send that.
               </p>
               <p>
                 This browser also remembers where you left off: your last plan
@@ -824,13 +819,13 @@ export default class Help extends Component<{
               </p>
               <p>
                 None of it goes to a server: nothing about you, your plan or
-                your routes leaves your browser unless you send the link or a
-                GPX file yourself. Forkcast runs entirely in your browser; the
-                site is just files, with no server behind it, no account, no
-                cookies, no analytics, no ads and no tracking. The page, its
-                fonts and its data all come from the site itself, and your
-                browser is told to refuse anything from elsewhere. Following a
-                link out of the app doesn't pass your plan on.
+                your routes leaves your browser unless you send a GPX file
+                yourself. Forkcast runs entirely in your browser; the site is
+                just files, with no server behind it, no account, no cookies, no
+                analytics, no ads and no tracking. The page, its fonts and its
+                data all come from the site itself, and your browser is told to
+                refuse anything from elsewhere. Following a link out of the app
+                doesn't pass your plan on.
               </p>
               <p>
                 One thing does show: the climate data comes in 10° squares, and

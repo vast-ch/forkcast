@@ -17,7 +17,7 @@ A bikepacking weather planner built on climate records rather than forecasts, so
 - **Routes:** all 17 EuroVelo routes and three demo routes, Interlaken – Málaga, Milan – Athens and Milan – Palermo, are built in. You can also draw your own or import a GPX, and export any route as GPX.
 - **The trip:** set a start date, km per day, average speed and a pattern of riding and rest days (e.g. ride 5, rest 2, repeat).
 - **Each day:** the expected high, low and chance of rain where you'll be on that date, plus climbing, riding time and hours of daylight. A 🔦 marks days with more riding than daylight.
-- **In sync:** the day chart and the map's week move together, and the whole plan lives in the link, so a bookmark or a shared URL reopens it.
+- **In sync:** the day chart and the map's week move together.
 
 The in-app help page (`/help`) explains where the numbers come from and how far to trust them.
 
