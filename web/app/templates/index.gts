@@ -84,7 +84,7 @@ export default class IndexTemplate extends Component {
           ><SlidersHorizontal class="size-4" aria-hidden="true" />
             Settings</button>
         </header>
-        {{! isolate: Leaflet's z-indexes (up to 1000) stay inside the map, so
+        {{! isolate: the map's own z-indexes stay inside it, so
             drawers and the phone bar stay on top. }}
         <section
           class="wt-phone-map relative isolate h-[58vh] min-h-[300px]"

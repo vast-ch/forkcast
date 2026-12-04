@@ -55,10 +55,10 @@ export const DEFAULTS = {
    */
   routeIds: '',
   /**
-   * What the map shows, zoom~lat~lon as OpenStreetMap's links have it,
-   * written whenever the map moves; Europe by default.
+   * What the map shows, zoom~lat~lon (MapLibre's zoom), written whenever
+   * the map moves; Europe by default.
    */
-  view: '4~50~10',
+  view: '3~50~10',
   /** First day of the trip; today by default */
   start: isoDate(),
   kmPerDay: 80,

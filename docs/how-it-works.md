@@ -28,8 +28,11 @@ headers enforce it (`web/security-headers.conf` for nginx, `web/public/_headers`
 for Netlify; keep the two in step):
 
 - **Content Security Policy:** scripts, styles, images, fonts and requests only
-  from `'self'` (plus `data:`/`blob:` images for the temperature layer and the
-  GPX export, and inline styles, which Leaflet and Ember's style bindings use).
+  from `'self'` (plus `data:` images for the map's zoom buttons, drawn as SVG in
+  MapLibre's stylesheet, `blob:` for the GPX export, and inline styles, which
+  the map and Ember's style bindings use). The climate layers are handed to the
+  map as canvases, not `data:` URLs: MapLibre fetches image URLs, and
+  `connect-src 'self'` would block them.
   Vite is told not to inline the data files as `data:` URLs
   (`build.assetsInlineLimit` in `web/vite.config.mjs`), since the policy only
   allows fetching from the site.
@@ -104,7 +107,7 @@ the map, and a link to the help page's sources, where every credit and licence
 is written out in full. A longer line covered the map, on phones most of all.
 
 **Why:** on a phone the map and the day-by-day weather are what you look at;
-the settings are changed now and then. Leaflet's own z-indexes are contained
+the settings are changed now and then. The map's own z-indexes are contained
 (`isolation: isolate` on the map's section) so the drawer and the bar stay on
 top.
 
@@ -132,8 +135,14 @@ A single route is simply a list of one: there's no separate one-route layout any
 
 ## The map
 
-- **Leaflet** with our own basemap: country outlines from Natural Earth
-  drawn as vectors. No tile server, so no third-party requests and no keys.
+- **MapLibre GL** (WebGL) with our own basemap: country outlines from Natural
+  Earth drawn as vectors. No tile server, glyph or sprite files, so no
+  third-party requests and no keys: names, dates and emoji are drawn on a
+  canvas in the page's own fonts when the map first needs them. It replaced
+  Leaflet, which drew every stop, dot and arrow as its own element and slowed
+  down on long routes with rain and wind on; MapLibre draws them all on the
+  GPU. Its zoom is MapLibre's (a world 512 pixels wide at zoom 0), one less
+  than Leaflet's for the same view.
 - **Temperature layer:** the climate grid is regular in latitude, the map
   (Web Mercator) is not, so the layer is rendered into a canvas row by row in
   Mercator coordinates rather than stretching an image; otherwise it would
@@ -163,7 +172,7 @@ A single route is simply a list of one: there's no separate one-route layout any
   limit alone either floods the map or empties small countries, so both are
   offered. `places.json` carries each town's population and its rank in its
   country, ranked over the whole world. Zoom has one breakpoint, the same
-  for every setting: below zoom 6 (a few countries or more in view) only capitals keep
+  for every setting: below zoom 5 (a few countries or more in view) only capitals keep
   their names; closer in, the chosen set shows (`isPlaceShown` in
   `web/app/utils/layers.ts`). Capitals show with every setting but off, even
   under 500,000 (Bern), so none disappears as you zoom in. There are no
@@ -368,7 +377,7 @@ A single route is simply a list of one: there's no separate one-route layout any
 | `web/app/routes/`, `web/app/templates/` | `index` (the planner, at `/`), `help`, `changelog` (CHANGELOG.md rendered with `marked`, which loads only on that page) |
 | `web/app/services/atlas.ts` | loads the route list, borders, climate tiles and route tracks |
 | `web/app/services/planner.ts` | all planner state, read from and written to the URL |
-| `web/app/components/wheel-map.gts` | the Leaflet map |
+| `web/app/components/wheel-map.gts` | the map (MapLibre GL); its style in `web/app/utils/map-style.ts`, its pictures in `map-images.ts` |
 | `web/app/utils/` | climate sampling, trip planning, route geometry, map layers |
 | `web/app/controllers/help.ts`, `web/app/utils/verify.ts` | the help's Nerd mode (`?nerd=true`) and the measurements it shows |
 | `data/forkcast_data/` | the data pipeline ([data/README.md](../data/README.md)) |

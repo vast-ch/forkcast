@@ -80,6 +80,11 @@ const BIG = 2.5;
 /** Left edge of column `c`. */
 const colX = (c: number) => LEFT + c * COL;
 
+/** Day numbers past 99 are too wide for a column each: from day 100 on,
+ * only every fifth is written, and the selected day. */
+const isNumbered = (n: number, selected: number | undefined) =>
+  n < 100 || n % 5 === 0 || n === selected;
+
 /** SVG transform that turns text at (x, y) to read upwards. */
 const upright = (x: number, y: number) => `rotate(-90 ${x} ${y})`;
 
@@ -110,6 +115,8 @@ interface Column {
   day: TripDay;
   x: number;
   isHighlighted: boolean;
+  /** Its day number, written over it; none for most days past 100 */
+  label?: number;
   /** The column is today's date (a trip that has started). */
   isToday: boolean;
   /** Set on the first day of a month after the trip's first: its name, for the line before it */
@@ -290,6 +297,9 @@ export default class ItineraryChart extends Component<{
         day,
         x: colX(day.n),
         isHighlighted: this.planner.highlightedDay === day.n,
+        label: isNumbered(day.n, this.planner.highlightedDay)
+          ? day.n
+          : undefined,
         isToday: day.date.toDateString() === today,
         monthStart:
           prev !== undefined && prev.date.getMonth() !== day.date.getMonth()
@@ -584,7 +594,7 @@ export default class ItineraryChart extends Component<{
           aria-hidden and the selected day is read out as the value. }}
       {{! template-lint-disable require-presentational-children }}
       <div
-        class="overflow-x-auto overflow-y-hidden [scrollbar-width:thin]
+        class="flex overflow-x-auto overflow-y-hidden [scrollbar-width:thin]
           {{focusRing}}"
         role="slider"
         tabindex="0"
@@ -599,11 +609,42 @@ export default class ItineraryChart extends Component<{
         {{on "keydown" this.onKey}}
         {{scrollToColumn this.column}}
       >
+        {{! The temperature scale and each route's colour stay at the left
+            edge while the days scroll under them. }}
+        <svg
+          width={{this.left}}
+          height={{this.height}}
+          aria-hidden="true"
+          class="sticky left-0 z-10 flex-none bg-wt-paper fill-wt-muted font-data text-[10px]"
+        >
+          {{#each this.rows as |r|}}
+            {{#each r.gridLines as |g|}}
+              <text
+                x={{this.axisX}}
+                y={{g.y}}
+                dy="3.5"
+                text-anchor="end"
+              >{{g.label}}</text>
+            {{/each}}
+            {{! The route's colour down the left edge, as on the map. }}
+            <rect
+              class="wt-band"
+              x="0"
+              y={{this.stripeY r.band}}
+              width="4"
+              height={{this.stripeHeight r.band}}
+              rx="2"
+              style={{css "fill: " r.color}}
+            />
+          {{/each}}
+        </svg>
+        {{! The days, drawn from the same left edge, under the scale. }}
         <svg
           width={{this.width}}
           height={{this.height}}
           aria-hidden="true"
-          class="fill-wt-muted font-data text-[9px]"
+          class="flex-none fill-wt-muted font-data text-[9px]"
+          style={{css "margin-left: -" this.left "px"}}
         >
           {{! Its labels are small and muted, in the data font, unless they say
               otherwise. }}
@@ -620,24 +661,7 @@ export default class ItineraryChart extends Component<{
                   "stroke-wt-line"
                 }}
               />
-              <text
-                x={{this.axisX}}
-                y={{g.y}}
-                dy="3.5"
-                text-anchor="end"
-                class="text-[10px]"
-              >{{g.label}}</text>
             {{/each}}
-            {{! The route's colour down the left edge, as on the map. }}
-            <rect
-              class="wt-band"
-              x="0"
-              y={{this.stripeY r.band}}
-              width="4"
-              height={{this.stripeHeight r.band}}
-              rx="2"
-              style={{css "fill: " r.color}}
-            />
           {{/each}}
           {{! The parking columns at both ends: where the map's week is when it
               lies before or after the trip. }}
@@ -712,7 +736,7 @@ export default class ItineraryChart extends Component<{
                 y={{this.numY}}
                 text-anchor="middle"
                 class={{if c.isHighlighted "fill-wt-pick font-semibold"}}
-              >{{c.day.n}}</text>
+              >{{c.label}}</text>
             </g>
           {{/each}}
           {{! Each route's bars over the columns; clicks go through to them. }}

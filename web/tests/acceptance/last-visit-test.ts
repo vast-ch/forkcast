@@ -41,7 +41,7 @@ module('Acceptance | last visit', function (hooks) {
   test('picking, adding and removing routes shows them all; turning one round stays put', async function (assert) {
     await visit('/?routeIds=interlaken-malaga');
     const shows = (lat: number, lon: number) =>
-      map().getBounds().contains([lat, lon]);
+      map().getBounds().contains([lon, lat]);
 
     await select('#route-1', 'ev6');
     assert.true(shows(47.25, -2.0), 'EuroVelo 6 from the Atlantic…');

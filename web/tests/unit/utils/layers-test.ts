@@ -32,11 +32,11 @@ module('Unit | Utility | layers', function () {
   });
 
   test('zoomed out, only the capitals', function (assert) {
-    assert.false(isPlaceShown('top10', 5.5, 9_000_000, 2, false));
-    assert.false(isPlaceShown('big', 5.5, 9_000_000, 2, false));
-    assert.true(isPlaceShown('top10', 5.5, 9_000_000, 1, true));
-    assert.false(isPlaceShown('off', 5.5, 9_000_000, 1, true));
-    assert.true(isPlaceShown('top10', 6, 9_000_000, 2, false));
+    assert.false(isPlaceShown('top10', 4.5, 9_000_000, 2, false));
+    assert.false(isPlaceShown('big', 4.5, 9_000_000, 2, false));
+    assert.true(isPlaceShown('top10', 4.5, 9_000_000, 1, true));
+    assert.false(isPlaceShown('off', 4.5, 9_000_000, 1, true));
+    assert.true(isPlaceShown('top10', 5, 9_000_000, 2, false));
   });
 
   test('capitals show with every setting but off', function (assert) {
@@ -46,8 +46,8 @@ module('Unit | Utility | layers', function () {
   });
 
   test('wind colours: white to purple', function (assert) {
-    assert.strictEqual(windColor(10), 'rgb(255 255 255)');
-    assert.strictEqual(windColor(17.5), 'rgb(216 147 255)');
+    assert.strictEqual(windColor(10), 'rgb(255, 255, 255)');
+    assert.strictEqual(windColor(17.5), 'rgb(216, 147, 255)');
     assert.strictEqual(windColor(25), '#b026ff');
     assert.strictEqual(
       windColor(100),

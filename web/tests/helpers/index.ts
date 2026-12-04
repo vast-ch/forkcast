@@ -4,9 +4,10 @@ import {
   setupTest as upstreamSetupTest,
   type SetupTestOptions,
 } from 'ember-qunit';
-import { currentURL, find } from '@ember/test-helpers';
-import type L from 'leaflet';
-import { mapOf } from 'forkcast/components/wheel-map';
+import { click, currentURL, find } from '@ember/test-helpers';
+import type { Map as GlMap } from 'maplibre-gl';
+import { mapOf, type ShownMap } from 'forkcast/components/wheel-map';
+import type { SourceId } from 'forkcast/utils/map-style';
 import { storage } from 'forkcast/utils/stored';
 
 /** Tests keep what the app stores in the browser under their own keys,
@@ -37,16 +38,55 @@ export function planURL(): string {
   );
 }
 
-/** The Leaflet map on the page. */
-export function theMap(): L.Map {
-  return mapOf.get(find('.leaflet-container')!)!;
+/** What the map on the page shows (a WebGL map has no elements to look at). */
+function shown(): ShownMap {
+  return mapOf.get(find('.maplibregl-map')!)!;
 }
 
-/** Whether the map is centred on `lat`, `lon`, to the pixel (as near as
- * Leaflet places it). */
+/** The map on the page. */
+export function theMap(): GlMap {
+  return shown().map;
+}
+
+/** What the map's source `id` was last given to draw. */
+export function drawn(id: SourceId): GeoJSON.Feature[] {
+  return shown().data.get(id) ?? [];
+}
+
+/** Its features' properties. */
+export function drawnProps(id: SourceId): Record<string, unknown>[] {
+  return drawn(id).map((f) => f.properties ?? {});
+}
+
+/** A real click on the map at `lat`, `lon` (the test page is scaled: the
+ * map's pixels aren't the screen's). */
+export async function clickMap(lat: number, lon: number): Promise<void> {
+  const map = theMap();
+  const canvas = map.getCanvas();
+  const box = canvas.getBoundingClientRect();
+  const scale = box.width / canvas.clientWidth;
+  const { x, y } = map.project([lon, lat]);
+  await click(canvas, {
+    clientX: box.left + x * scale,
+    clientY: box.top + y * scale,
+  });
+}
+
+/** The map's picture layers of `kind` ('temp', 'relief'): their images (as
+ * data URLs, to compare), by tile. */
+export function pictures(kind: string): string[] {
+  return [...shown().pictures]
+    .filter(([id]) => id.startsWith(`${kind}:`))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, canvas]) => canvas.toDataURL());
+}
+
+/** Whether the map is centred on `lat`, `lon`, to the pixel. */
 export function isCentredOn(lat: number, lon: number): boolean {
   const map = theMap();
-  return map.project(map.getCenter()).distanceTo(map.project([lat, lon])) < 1;
+  const a = map.project(map.getCenter());
+  const b = map.project([lon, lat]);
+  return Math.hypot(a.x - b.x, a.y - b.y) < 1;
 }
 
 /** What the app stored under `key`. */

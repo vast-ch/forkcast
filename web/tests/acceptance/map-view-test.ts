@@ -19,13 +19,13 @@ module('Acceptance | map view', function (hooks) {
 
   /** Move the map as a rider would: a drag or a zoom ends the same way. */
   async function moveTo(zoom: number, lat: number, lon: number) {
-    map().setView([lat, lon], zoom, { animate: false });
+    map().jumpTo({ center: [lon, lat], zoom });
     await settled();
   }
 
   test('with no view in the link, the map opens on Europe', async function (assert) {
     await visit('/?kmPerDay=90');
-    assert.strictEqual(map().getZoom(), 4);
+    assert.strictEqual(map().getZoom(), 3);
     assert.true(isCentredOn(50, 10), 'centred on Europe');
     assert.strictEqual(view(), undefined, 'the default, so not in the link');
   });

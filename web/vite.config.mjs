@@ -89,6 +89,8 @@ export default defineConfig({
     assetsInlineLimit: (file) =>
       /\.(json|bin)(\?|$)/.test(file) ? false : undefined,
   },
+  // MapLibre's worker is an ES module, as the app is.
+  worker: { format: 'es' },
   optimizeDeps: {
     // See winds-mobi-client-web: Frontile's collections package breaks Vite's prebundling.
     exclude: ['ember-page-title', '@frontile/collections'],

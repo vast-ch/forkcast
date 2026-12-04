@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The map is drawn on the graphics card now, so panning and zooming stay smooth with a long route, rain and wind all showing, and zooming is smooth instead of in steps. Links made before this open one zoom level closer in than they used to.
+- The day chart's temperature scale, and each route's colour beside it, stay at the left edge while you scroll through the days of a long trip. From day 100 on, the chart writes every fifth day's number (and the day you picked), so the three-digit numbers no longer run into each other.
+
 ## 2026-12-04
 
 ### Fixed

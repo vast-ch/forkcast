@@ -1,15 +1,15 @@
 import type { Box } from 'forkcast/utils/route';
 
 /**
- * The map's view as the `view` setting holds it: zoom~lat~lon, as
- * OpenStreetMap's links have it. The setting is the one thing that says
+ * The map's view as the `view` setting holds it: zoom~lat~lon, the zoom as
+ * MapLibre counts it (a world 512 pixels wide at zoom 0). The setting is the one thing that says
  * where the map is: the map goes where it says, and says where the rider
  * moves it to.
  */
 export type View = [zoom: number, lat: number, lon: number];
 
 /** How far the map zooms out and in. */
-export const MAP_ZOOM = { min: 3, max: 11 } as const;
+export const MAP_ZOOM = { min: 2, max: 10 } as const;
 
 /** `view` as [zoom, lat, lon], or undefined if it isn't one. */
 export function parseView(view: string): View | undefined {
@@ -25,16 +25,16 @@ export function parseView(view: string): View | undefined {
   return fits ? [zoom, lat, lon] : undefined;
 }
 
-/** A view as the setting holds it, to 4 decimals (about 10 m), no trailing
- * zeros: one place, one string. */
+/** A view as the setting holds it: the zoom to 2 decimals, the centre to 4
+ * (about 10 m), no trailing zeros: one place, one string. */
 export function formatView([zoom, lat, lon]: View): string {
-  return `${zoom}~${+lat.toFixed(4)}~${+lon.toFixed(4)}`;
+  return `${+zoom.toFixed(2)}~${+lat.toFixed(4)}~${+lon.toFixed(4)}`;
 }
 
 /** Room left around a box shown on the map, in pixels. */
 const MARGIN = 30;
-/** Zoom levels go in halves, as the map's do. */
-const STEP = 0.5;
+/** Zooms worked out go in tenths: a short link, a hair under the fit. */
+const STEP = 0.1;
 
 /** Web Mercator: a latitude's distance down a world one unit tall. */
 const mercY = (lat: number) =>
@@ -52,9 +52,9 @@ export function viewShowing(
   maxZoom: number = MAP_ZOOM.max,
 ): string {
   const [top, bottom] = [mercY(n), mercY(s)];
-  // A world 256 pixels wide at zoom 0, twice as wide at each zoom.
+  // A world 512 pixels wide at zoom 0, twice as wide at each zoom.
   const fit = (px: number, part: number) =>
-    part > 0 ? Math.log2((px - 2 * MARGIN) / (256 * part)) : Infinity;
+    part > 0 ? Math.log2((px - 2 * MARGIN) / (512 * part)) : Infinity;
   const zoom = Math.min(
     fit(size.width, (e - w) / 360),
     fit(size.height, bottom - top),

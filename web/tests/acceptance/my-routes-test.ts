@@ -1,7 +1,7 @@
 import { module, test } from 'qunit';
 import { click, currentURL, fillIn, visit } from '@ember/test-helpers';
 import { ROUTE_COLORS } from 'forkcast/services/planner';
-import { setupApplicationTest } from 'forkcast/tests/helpers';
+import { drawn, setupApplicationTest } from 'forkcast/tests/helpers';
 import { button, field } from 'forkcast/tests/helpers/find';
 
 const BERN = { lat: 46.95, lon: 7.45 };
@@ -13,7 +13,7 @@ module('Acceptance | my routes', function (hooks) {
   setupApplicationTest(hooks);
 
   /** Draw a route through `points` and save it. Clicks on the map land where
-   * Leaflet puts them, so the points go to the planner directly. */
+   * the map puts them, so the points go to the planner directly. */
   async function draw(
     owner: { lookup(name: 'service:planner'): unknown },
     points: { lat: number; lon: number }[],
@@ -90,18 +90,16 @@ module('Acceptance | my routes', function (hooks) {
     await visit('/');
     await draw(this.owner, [BERN, LUCERNE, ZURICH]);
     // The first route's line, in its place's colour, drawing or not.
-    const ownLines = () =>
-      [...document.querySelectorAll('.leaflet-overlay-pane path')].filter(
-        (p) => p.getAttribute('stroke') === ROUTE_COLORS[0],
-      ).length;
+    const own = () =>
+      [...drawn('routes'), ...drawn('drawn')].filter(
+        (f) => f.properties?.['color'] === ROUTE_COLORS[0],
+      );
+    const ownLines = () => own().length;
     assert.strictEqual(ownLines(), 1, 'the saved route');
 
     await click(button('Edit route'));
     assert.strictEqual(ownLines(), 1, 'only the line being drawn');
-    const d = () =>
-      [...document.querySelectorAll('.leaflet-overlay-pane path')]
-        .find((p) => p.getAttribute('stroke') === ROUTE_COLORS[0])!
-        .getAttribute('d');
+    const d = () => JSON.stringify(own()[0]!.geometry);
     const before = d();
     const km = () =>
       document.querySelector('#route-1 option:checked')!.textContent;

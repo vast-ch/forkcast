@@ -92,7 +92,7 @@ const NerdMap: TOC<object> = <template>
     <h3>Cities</h3>
     <p>
       “10 biggest” is the 10 biggest towns per country, “500k+” every town of at
-      least 500,000 people, from Natural Earth; below zoom 6 only capitals keep
+      least 500,000 people, from Natural Earth; below zoom 5 only capitals keep
       their names.
     </p>
 

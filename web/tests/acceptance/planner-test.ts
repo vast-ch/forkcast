@@ -7,12 +7,17 @@ import {
   findAll,
   visit,
 } from '@ember/test-helpers';
-import { setupApplicationTest } from 'forkcast/tests/helpers';
+import {
+  clickMap,
+  drawnProps,
+  pictures,
+  setupApplicationTest,
+} from 'forkcast/tests/helpers';
 import { button, field } from 'forkcast/tests/helpers/find';
 import { isoDate } from 'forkcast/utils/settings';
 
 /** A link's view of the central Alps, close enough for town names. */
-const ALPS = '7~46.5~8';
+const ALPS = '6~46.5~8';
 
 /** The summary's value for a label, e.g. "Days". */
 const summary = (label: string) =>
@@ -89,19 +94,13 @@ module('Acceptance | planner', function (hooks) {
       Number.isNaN(atlas.climate!.at(0.04, 55.75, 37.6, 5).high),
       'Moscow: nothing known yet',
     );
-    assert.dom('[data-tile="50_30"]').exists('its square is outlined');
-    // A real click on an outlined square (the test page is scaled, so where
-    // exactly it lands is Leaflet's business): that square loads.
-    const square = find('[data-tile="50_30"]')!;
-    const box = square.getBoundingClientRect();
-    await click(square, {
-      clientX: box.left + box.width / 2,
-      clientY: box.top + box.height / 2,
-    });
-    const [picked] = atlas.squares;
-    assert.strictEqual(atlas.squares.length, 1, 'kept for the next visit');
-    assert.true(atlas.tiles.has(picked!), 'the clicked square loaded');
-    assert.dom(`[data-tile="${picked}"]`).doesNotExist('its outline is gone');
+    const outlined = () => drawnProps('squares').map((p) => p['tile']);
+    assert.true(outlined().includes('50_10'), 'Bohemia’s square is outlined');
+    // A real click in an outlined square, in Bohemia: that square loads.
+    await clickMap(55, 15);
+    assert.deepEqual(atlas.squares, ['50_10'], 'kept for the next visit');
+    assert.true(atlas.tiles.has('50_10'), 'the clicked square loaded');
+    assert.false(outlined().includes('50_10'), 'its outline is gone');
     await atlas.pick('50_30');
     assert.false(
       Number.isNaN(atlas.climate!.at(0.04, 55.75, 37.6, 5).high),
@@ -112,8 +111,7 @@ module('Acceptance | planner', function (hooks) {
     const atlas = this.owner.lookup('service:atlas');
     // Madrid, mid-July: last 5 years are warmer than the 15-year average.
     const july = () => atlas.climate!.at(0.54, 40.4, -3.7, 5).high;
-    const colours = () =>
-      findAll('.leaflet-climate-pane img').map((i) => i.getAttribute('src'));
+    const colours = () => pictures('temp');
     await visit('/');
     await atlas.pick('40_-10'); // Madrid's square: off the default route
     const usual = { july: july(), colours: colours() };
@@ -178,17 +176,17 @@ module('Acceptance | planner', function (hooks) {
 
   test('map details switch their layers on and off', async function (assert) {
     await visit('/');
-    assert.dom('.leaflet-relief-pane img').exists();
+    assert.true(pictures('relief').length > 0);
     await click(button('Relief'));
     assert.strictEqual(currentURL(), '/?relief=false');
-    assert.dom('.leaflet-relief-pane img').doesNotExist();
+    assert.deepEqual(pictures('relief'), []);
     await click(button('Relief'));
     assert.strictEqual(currentURL(), '/');
-    assert.dom('.leaflet-relief-pane img').exists();
+    assert.true(pictures('relief').length > 0);
   });
 
   test('city names: the 10 biggest per country, the big ones, or none', async function (assert) {
-    const places = () => findAll('.leaflet-labels-pane .wt-place').length;
+    const places = () => drawnProps('places').length;
     // Zoomed in on the Alps, past where only capitals are named.
     await visit(`/?view=${ALPS}`);
     const top10 = places();
@@ -196,20 +194,20 @@ module('Acceptance | planner', function (hooks) {
     await click(button('500k+'));
     assert.strictEqual(currentURL(), `/?cities=big&view=${ALPS}`);
     assert.notStrictEqual(places(), top10, 'a different set of towns');
-    assert.dom('.leaflet-labels-pane .wt-place').exists();
+    assert.ok(places() > 0);
     const off = findAll('[aria-label="City names shown"] button').find(
       (b) => b.textContent?.trim() === 'Off',
     )!;
     await click(off);
     assert.strictEqual(currentURL(), `/?cities=off&view=${ALPS}`);
-    assert.dom('.leaflet-labels-pane .wt-place').doesNotExist();
+    assert.strictEqual(places(), 0);
   });
 
   test('zoomed out on the continent, only the capitals are named', async function (assert) {
-    await visit('/?view=4.5~50~10');
-    const places = findAll('.leaflet-labels-pane .wt-place');
+    await visit('/?view=3.5~50~10');
+    const places = drawnProps('places');
     assert.ok(places.length > 20, 'the capitals');
-    assert.true(places.every((p) => p.classList.contains('is-capital')));
+    assert.true(places.every((p) => p['isCapital']));
   });
 
   test('rain shows as rainy-day emoji, or as mm dots', async function (assert) {
@@ -219,12 +217,13 @@ module('Acceptance | planner', function (hooks) {
     assert
       .dom('.wt-legend-emoji')
       .includesText('3+ days', 'steps for 1 mm days');
-    assert.dom('.leaflet-rain-pane .leaflet-tile').exists('emoji tiles');
+    assert.ok(drawnProps('rainMarks').length > 0, 'emoji');
     await click(button('mm'));
     assert.strictEqual(currentURL(), '/?rainMetric=mm&rainThreshold=1');
     assert.dom('.wt-legend-emoji').doesNotExist();
     assert.dom('.wt-legend-dots').includesText('60mm');
-    assert.dom('.leaflet-rain-pane .leaflet-tile').doesNotExist();
+    assert.deepEqual(drawnProps('rainMarks'), [], 'no emoji');
+    assert.ok(drawnProps('rainDots').length > 0, 'dots instead');
   });
 
   test('the day chart marks rainy days with the map’s emoji', async function (assert) {
@@ -242,10 +241,7 @@ module('Acceptance | planner', function (hooks) {
   });
 
   test('dates over the night stops: months, weeks or none', async function (assert) {
-    const dates = () =>
-      findAll('.leaflet-labels-pane .wt-stop-date').map((d) =>
-        d.textContent?.trim(),
-      );
+    const dates = () => drawnProps('dates').map((d) => d['text']);
     const option = (text: string) =>
       findAll('[aria-label="Dates on the route"] button').find(
         (b) => b.textContent?.trim() === text,

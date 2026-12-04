@@ -13,7 +13,7 @@ A bikepacking weather planner built on climate records rather than forecasts, so
 
 **Live at [forkcast.vast.earth](https://forkcast.vast.earth).** What changed in each release: [CHANGELOG.md](CHANGELOG.md), also shown in the app at [/changelog](https://forkcast.vast.earth/changelog).
 
-- **The map:** 15 years of climate records for any week of the year: average highs or lows as colour, rain on top: rainy days a week (over 1, 5 or 10mm) as emoji, or mm as dots. It opens on Europe and covers the whole world: click any 10° square to load its climate.
+- **The map:** 15 years of climate records for any week of the year: average highs or lows as colour, rain on top: rainy days a week (over 1, 5 or 10mm) as emoji, or mm as dots. It opens on Europe and covers the whole world: click any 10° square to load its climate. Drawn on the graphics card, it pans and zooms smoothly even with a long route, rain and wind showing.
 - **Routes:** all 17 EuroVelo routes and four demo routes, Interlaken – Málaga, Milan – Athens, Milan – Palermo and Alaska – Patagonia, are built in. You can also draw your own or import a GPX, and export any route as GPX.
 - **The trip:** set a start date, km per day, average speed and a pattern of riding and rest days (e.g. ride 5, rest 2, repeat).
 - **Each day:** the expected high, low and chance of rain where you'll be on that date, plus climbing, riding time and hours of daylight. A 🔦 marks days with more riding than daylight.
@@ -83,7 +83,7 @@ docker compose exec ui pnpm build                   # writes web/dist
 
 | Path | What |
 |---|---|
-| `web/` | The app: Ember 7.3 (`.gts`, TypeScript), Vite + Embroider, Leaflet, Tailwind 4, Frontile. pnpm. |
+| `web/` | The app: Ember 7.3 (`.gts`, TypeScript), Vite + Embroider, MapLibre GL, Tailwind 4, Frontile. pnpm. |
 | `data/` | Python (uv) builders for the data files the app loads. |
 | `data/out/` | Built data, committed: `climate/<climate>.json` (a climate's header) and `climate/<climate>/` (its seasonal curves as byte grids: one file per 10° tile with land), for the 2011–2025 climate (`last15`) and the others (last 10 and 5 years, 2025 alone, El Niño, La Niña); the world's `countries.json` (TopoJSON), `places.json`, `water.json` and `cyclenet.json`; `routes/index.json` and one `routes/<id>.json` per route. Mounted at `/data-out` in the dev container; the app imports the files as assets, so production builds give them content-hashed names. |
 | `data/cache/` | Downloads (the OpenStreetMap planet, terrain heights, climate data) and BRouter responses (git-ignored). |

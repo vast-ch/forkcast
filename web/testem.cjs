@@ -22,7 +22,9 @@ if (typeof module !== 'undefined') {
             : null,
           '--headless',
           '--disable-dev-shm-usage',
-          '--disable-software-rasterizer',
+          // The map is WebGL: drawn in software here (SwiftShader).
+          '--enable-unsafe-swiftshader',
+          '--use-angle=swiftshader',
           '--mute-audio',
           '--remote-debugging-port=0',
           '--window-size=1440,900',

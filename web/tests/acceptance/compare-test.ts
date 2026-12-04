@@ -8,15 +8,23 @@ import {
   triggerEvent,
   visit,
 } from '@ember/test-helpers';
-import { planURL, setupApplicationTest, theMap } from 'forkcast/tests/helpers';
+import {
+  drawnProps,
+  planURL,
+  setupApplicationTest,
+  theMap,
+} from 'forkcast/tests/helpers';
 import { ROUTE_COLORS } from 'forkcast/services/planner';
 import { isoDate } from 'forkcast/utils/settings';
 import { boxOf } from 'forkcast/utils/route';
 import { addDays } from 'forkcast/utils/itinerary';
 
-/** The map's lines drawn in a colour. */
+/** The map's lines drawn in a colour: picked routes, or the picked day's
+ * stretches in the accent. */
 const lines = (color: string) =>
-  findAll(`.leaflet-overlay-pane path[stroke="${color}"]`);
+  color === PICK
+    ? drawnProps('stretch')
+    : drawnProps('routes').filter((p) => p['color'] === color);
 
 /** The day chart's column for day `n`. */
 const column = (n: number) =>
@@ -161,12 +169,8 @@ module('Acceptance | compare routes', function (hooks) {
   test("a rest day picks its stop's triangle, in purple", async function (assert) {
     // Five riding days, then a rest: day 6 is spent where day 5 ended.
     const picked = () =>
-      [
-        ...document.querySelectorAll(
-          '.leaflet-marker-pane polygon, .leaflet-pane polygon',
-        ),
-      ].filter((p) =>
-        (p.getAttribute('style') ?? '').includes(`stroke:${PICK}`),
+      drawnProps('stops').filter(
+        (p) => p['kind'] === 'rest' && p['ring'] === PICK,
       );
     await visit('/?highlightedDay=6');
     assert.strictEqual(picked().length, 1, 'the rest day');
@@ -202,19 +206,21 @@ module('Acceptance | compare routes', function (hooks) {
     };
 
     /** Whether the map, and so the link, is on day 3 of ride `i`: that
-     * day's stretch centred, near enough (the zoom is in half steps). */
+     * day's stretch centred, near enough (the zoom is in tenths). */
     const onDay3 = (i: number) => {
       const day = planner.trips[i]!.days[2]!;
       const points = planner.rides[i]!.route!.points;
       const [s, w, n, e] = boxOf(
         points.filter((p) => p.km >= day.fromKm && p.km <= day.toKm),
       )!;
-      const middle = theMap().latLngToContainerPoint([
-        (s + n) / 2,
-        (w + e) / 2,
-      ]);
-      const centre = theMap().getSize().divideBy(2);
-      return middle.distanceTo(centre) < 10 && currentURL().includes('view=');
+      const map = theMap();
+      const middle = map.project([(w + e) / 2, (s + n) / 2]);
+      const { clientWidth, clientHeight } = map.getContainer();
+      const off = Math.hypot(
+        middle.x - clientWidth / 2,
+        middle.y - clientHeight / 2,
+      );
+      return off < 10 && currentURL().includes('view=');
     };
 
     await triggerEvent(column(3), 'dblclick', { clientY: band(1) });

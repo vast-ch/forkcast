@@ -527,7 +527,7 @@ export function tempRgb(t: number): [number, number, number] {
 
 export function tempColor(t: number): string {
   const [r, g, b] = tempRgb(t);
-  return `rgb(${Math.round(r)} ${Math.round(g)} ${Math.round(b)})`;
+  return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
 }
 
 /** Text colour that reads on a temperature's colour: white on the dark blues

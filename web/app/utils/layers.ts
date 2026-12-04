@@ -1,4 +1,4 @@
-// Renders the climate grid into Web-Mercator canvases for Leaflet image overlays.
+// Renders the climate grid into Web-Mercator canvases for the map's canvas sources.
 // The grid is regular in latitude, the map is not, so every output row is
 // re-projected rather than stretching the grid image.
 
@@ -17,8 +17,9 @@ const toY = (lat: number) =>
 const toLat = (y: number) =>
   (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * (180 / Math.PI);
 
+/** A picture over a grid's area, drawn on a canvas the map shows as it is. */
 export interface Raster {
-  url: string;
+  canvas: HTMLCanvasElement;
   bounds: [[number, number], [number, number]];
 }
 
@@ -68,7 +69,7 @@ function rasterize(
   }
   ctx.putImageData(img, 0, 0);
   return {
-    url: canvas.toDataURL(),
+    canvas,
     bounds: [
       [f.south, f.west],
       [f.north, f.east],
@@ -164,8 +165,9 @@ export function reliefRaster(grid: ClimateGrid, tile: ReliefTile): Raster {
         }
       }
       if (!weight) return null;
-      const g = 255 * (1 - (1 - sum / weight) * 0.75);
-      return [g, g, g, 255];
+      // Shade as black, as opaque as the slope is dark: over the colours
+      // that's the same as multiplying them by the grey 1 − (1 − shade)·¾.
+      return [0, 0, 0, 255 * (1 - sum / weight) * 0.75];
     },
     3 / tile.step,
   );
@@ -387,7 +389,7 @@ const BIG_CITY = 500_000;
 
 /** Below this zoom (a few countries or more in view) only the capitals keep their names:
  * the full list would be a blur. */
-const CAPITALS_ONLY_BELOW = 6;
+const CAPITALS_ONLY_BELOW = 5;
 
 export const isCapitalsOnly = (zoom: number): boolean =>
   zoom < CAPITALS_ONLY_BELOW;
@@ -455,7 +457,7 @@ export function windColor(kmh: number): string {
       const a = rgb(c0);
       const b = rgb(c1);
       const [r, g, bl] = a.map((x, j) => Math.round(x + (b[j]! - x) * f));
-      return `rgb(${r} ${g} ${bl})`;
+      return `rgb(${r}, ${g}, ${bl})`;
     }
   }
   return last[1];

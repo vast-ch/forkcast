@@ -2,7 +2,21 @@ import Component from '@glimmer/component';
 import { service } from '@ember/service';
 import Modifier from 'ember-modifier';
 import { registerDestructor } from '@ember/destroyable';
-import L from 'leaflet';
+import { buildWaiter } from '@ember/test-waiters';
+import {
+  AttributionControl,
+  Map as GlMap,
+  NavigationControl,
+  Popup,
+  type GeoJSONSource,
+  type LngLat,
+  type MapGeoJSONFeature,
+  type MapMouseEvent,
+  setWorkerUrl,
+} from 'maplibre-gl';
+// MapLibre's worker, bundled by Vite: MapLibre finds its own next to its
+// code, which bundling moves.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import type Owner from '@ember/owner';
 import type AtlasService from 'forkcast/services/atlas';
 import type PlannerService from 'forkcast/services/planner';
@@ -21,9 +35,7 @@ import {
   windArrows,
   windColor,
   CALM_KMH,
-  type RainMark,
   type Raster,
-  type WindArrow,
   isCapitalsOnly,
   isPlaceShown,
 } from 'forkcast/utils/layers';
@@ -50,30 +62,48 @@ import {
   type Ride,
   type TempMetric,
 } from 'forkcast/services/planner';
+import { imageId, mapImage } from 'forkcast/utils/map-images';
+import {
+  NIGHTS,
+  OVERVIEW,
+  RELIEF_TOP,
+  RESTS,
+  ROUTE_ACCENT,
+  START,
+  STOP_RING,
+  STYLE,
+  TEMP_TOP,
+  type SourceId,
+} from 'forkcast/utils/map-style';
 
-/** The selected day, as everywhere in the app: its night stop's ring and its
- * stretch of route, a vivid purple that stands out on every temperature
- * colour, drawn just like the other stops and the route otherwise. The other
- * stops are ringed in plain ink; every stop has a white halo that keeps it
- * apart from the colours below. */
-const ROUTE_ACCENT = '#a020f0';
-const STOP_RING = '#17212b';
-const STOP_HALO = 'drop-shadow-[0_0_2px_rgb(255_255_255/0.9)]';
-/** Every stop's circle, the start's too: one size, whatever the day. */
-const STOP_RADIUS = 4.5;
-/** A picked route's line, and the selected day's stretch over it. */
-const ROUTE_WEIGHT = 4;
+type Feature = GeoJSON.Feature;
 
-/** A map label's text: a white halo keeps it readable over any colour. */
-const LABEL_TEXT =
-  '[&>span]:pointer-events-none [&>span]:absolute [&>span]:whitespace-nowrap';
-/** A town: its name beside a dot, on a zero-size marker at its point. */
-const PLACE = `wt-place ${LABEL_TEXT} [&>span]:top-[-0.6em] [&>span]:left-[5px] [&>span]:text-[10px] [&>span]:text-wt-ink [&>span]:[text-shadow:0_0_2px_#fff,0_0_2px_#fff,0_0_3px_#fff] before:absolute before:-top-0.5 before:-left-0.5 before:size-1 before:rounded-full before:bg-wt-ink before:shadow-[0_0_0_1px_#fff] before:content-['']`;
-/** A date over a night stop: a small tag just above the pin. */
-const STOP_DATE = `wt-stop-date ${LABEL_TEXT} [&>span]:bottom-2 [&>span]:left-0 [&>span]:-translate-x-1/2 [&>span]:rounded [&>span]:bg-wt-ink/85 [&>span]:px-1 [&>span]:text-[10px] [&>span]:leading-normal [&>span]:font-semibold [&>span]:text-white`;
+/** Layers that answer the pointer: a tooltip, a click. */
+const HITS = [START, NIGHTS, RESTS, OVERVIEW];
 
-/** Each element's Leaflet map, for tests to move it as a rider would. */
-export const mapOf = new WeakMap<Element, L.Map>();
+/** What the map is showing, for tests to look at (a WebGL map has no
+ * elements to find): the map, each source's features and each picture
+ * layer's image. */
+export interface ShownMap {
+  map: GlMap;
+  data: ReadonlyMap<SourceId, Feature[]>;
+  pictures: ReadonlyMap<string, HTMLCanvasElement>;
+}
+
+setWorkerUrl(workerUrl);
+
+/** Each element's map, as `ShownMap`. */
+export const mapOf = new WeakMap<Element, ShownMap>();
+
+/** The map at work (loading, taking in data, drawing) until it next comes
+ * to rest, so tests wait for what it shows. */
+const working = buildWaiter('wheel-map:working');
+
+/** The Earth's circumference at the equator, m. */
+const EARTH = 40_075_016.686;
+
+/** Pixels between wind arrows. */
+const WIND_SPACING = 44;
 
 /** Rasters already drawn, per grid: by layer, week, metric. */
 const rasters = new WeakMap<ClimateGrid, Map<string, Raster>>();
@@ -88,47 +118,6 @@ function cachedRaster(
   if (!r) byKey.set(key, (r = draw()));
   return r;
 }
-
-/** Tooltips that follow the pointer along a shape. */
-const STICKY_TIP: L.TooltipOptions = { sticky: true, direction: 'top' };
-
-/** Map panes, bottom to top, and whether they take pointer events. The
- * selected route and the stops are in Leaflet's own overlay pane (400). */
-const PANES: [name: string, zIndex: number, isInteractive: boolean][] = [
-  ['land', 200, false],
-  ['climate', 300, false],
-  // Relief shading, multiplied onto the colours (see the map's classes).
-  ['relief', 320, false],
-  ['rain', 350, false],
-  ['wind', 355, false],
-  ['water', 360, false],
-  ['borders', 380, false],
-  // The climate's squares not loaded yet: a click on one loads it.
-  ['squares', 385, false],
-  // Other routes: above the climate layers, below the selected route.
-  ['overview', 390, true],
-  // The start and the night stops, above every line (the route and the
-  // selected day's stretch pass under them), below the names.
-  ['stops', 420, true],
-  // City names, above the routes so they stay readable.
-  ['labels', 450, false],
-];
-
-type GroupLayer =
-  | 'overview'
-  | 'squares'
-  | 'temp'
-  | 'relief'
-  | 'rain'
-  | 'wind'
-  | 'water'
-  | 'borders'
-  | 'labels'
-  | 'cyclenet'
-  | 'drawn'
-  | 'routes'
-  | 'stops'
-  | 'dates';
 
 interface MapState {
   /** Quarter-month shown, 0–47, and its position in the year */
@@ -178,7 +167,7 @@ interface MapRide {
   color: string;
 }
 
-interface LeafletSignature {
+interface MapSignature {
   Element: HTMLDivElement;
   Args: {
     Named: {
@@ -192,64 +181,47 @@ interface LeafletSignature {
   };
 }
 
-/** Owns the Leaflet instance; `modify` re-syncs layers whenever the state changes. */
-class LeafletModifier extends Modifier<LeafletSignature> {
-  map?: L.Map;
+/**
+ * Owns the MapLibre map. Its layers are fixed (`STYLE`); `sync` feeds each
+ * source whenever what it shows changes, and keeps a picture layer per
+ * climate tile in view.
+ */
+class MapModifier extends Modifier<MapSignature> implements ShownMap {
+  declare map: GlMap;
   owner?: WheelMap;
   /** The `view` setting, as last handed down. */
   view = '';
   onMove?: (view: string) => void;
   onResize?: (size: { width: number; height: number }) => void;
-  layers: {
-    borders?: L.LayerGroup;
-    land?: L.GeoJSON;
-    relief?: L.LayerGroup;
-    water?: L.LayerGroup;
-    labels?: L.LayerGroup;
-    cyclenet?: L.LayerGroup;
-    overview?: L.LayerGroup;
-    squares?: L.LayerGroup;
-    temp?: L.LayerGroup;
-    rain?: L.LayerGroup;
-    wind?: L.LayerGroup;
-    routes?: L.LayerGroup;
-    stops?: L.LayerGroup;
-    dates?: L.LayerGroup;
-    drawn?: L.LayerGroup;
-    cursor?: L.CircleMarker;
-  } = {};
+  /** The style has loaded: sources can be fed. */
+  isReady = false;
+  data = new Map<SourceId, Feature[]>();
+  pictures = new Map<string, HTMLCanvasElement>();
   last: Partial<Record<string, unknown>> = {};
-  rainRenderer?: L.Canvas;
-  netRenderer?: L.Canvas;
   lastState?: MapState;
+  /** The overview route under the pointer, drawn thicker. */
+  hovered?: string | number;
+  /** The waiter's token while the map is at work. */
+  busy?: unknown;
   cleanups: (() => void)[] = [];
 
   constructor(
     owner: Owner,
-    args: { named: LeafletSignature['Args']['Named']; positional: [] },
+    args: { named: MapSignature['Args']['Named']; positional: [] },
   ) {
     super(owner, args);
     registerDestructor(this, () => this.teardown());
   }
 
-  /** Stop everything still pending (a resize, a hover, an animation), then
-   * remove the map: Leaflet throws if a timer fires on a removed map. */
   teardown(): void {
     this.cleanups.forEach((f) => f());
-    const map = this.map;
-    if (!map) return;
-    map.stop();
-    // A zoom animation ends on a 250 ms timer that remove() doesn't cancel
-    // (Leaflet 1.9); with this flag off the timer does nothing.
-    (map as unknown as { _animatingZoom: boolean })._animatingZoom = false;
-    map.remove();
-    this.map = undefined;
+    this.map?.remove();
   }
 
   modify(
     element: HTMLDivElement,
     _: [],
-    { map: owner, state, onMove, onResize }: LeafletSignature['Args']['Named'],
+    { map: owner, state, onMove, onResize }: MapSignature['Args']['Named'],
   ) {
     this.owner = owner;
     this.onMove = onMove;
@@ -265,72 +237,161 @@ class LeafletModifier extends Modifier<LeafletSignature> {
   }
 
   setup(element: HTMLDivElement, view: string) {
-    // Opens where the link says; from then on `show` takes it there.
+    // Opens where the link says; from then on `goTo` takes it there.
     const [zoom, lat, lon] = parseView(view) ?? parseView(DEFAULTS.view)!;
-    const map = L.map(element, {
-      center: [lat, lon],
+    const map = new GlMap({
+      container: element,
+      style: STYLE,
+      center: [lon, lat],
       zoom,
       minZoom: MAP_ZOOM.min,
       maxZoom: MAP_ZOOM.max,
-      zoomSnap: 0.5,
-      worldCopyJump: false,
-      attributionControl: true,
+      renderWorldCopies: false,
+      attributionControl: false,
+      dragRotate: false,
+      pitchWithRotate: false,
+      touchPitch: false,
     });
-    map.attributionControl.setPrefix(false);
+    this.map = map;
+    mapOf.set(element, this);
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disableRotation();
+    map.addControl(new NavigationControl({ showCompass: false }), 'top-left');
     // The two notices the route data's licences (ODbL) want next to the map;
     // every credit and licence in full is on the help page, one click away.
-    map.attributionControl.addAttribution(
-      '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · EuroVelo · <a href="/help/sources">Credits</a>',
+    map.addControl(
+      new AttributionControl({
+        compact: false,
+        customAttribution:
+          '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · EuroVelo · <a href="/help/sources">Credits</a>',
+      }),
     );
-    for (const [name, zIndex, isInteractive] of PANES) {
-      const pane = map.createPane(name);
-      pane.style.zIndex = String(zIndex);
-      if (!isInteractive) pane.style.pointerEvents = 'none';
-    }
-
-    let frame = 0;
-    map.on('mousemove', (e: L.LeafletMouseEvent) => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => this.owner?.onHover(e.latlng, map));
+    map.setMissingStyleImageResolver((id) => {
+      const picture = mapImage(id);
+      if (picture)
+        map.addImage(id, picture.data, { pixelRatio: picture.pixelRatio });
     });
-    map.on('mouseout', () => this.owner?.onLeave());
-    map.on('click', (e: L.LeafletMouseEvent) => {
-      // Touch screens have no hover: work out what is under the tap first.
-      this.owner?.onHover(e.latlng, map);
-      this.owner?.onClick(e.latlng);
-    });
-    // Rain dots merge into bigger ones when zoomed out; re-check on every zoom.
-    map.on('zoomend', () => {
+    this.work();
+    map.on('idle', () => this.rest());
+    map.once('load', () => {
+      this.isReady = true;
       if (this.lastState) this.sync(this.lastState);
     });
+
+    // What a stop or another route is, in a tooltip while the pointer is on
+    // it; the route under it drawn thicker, a hand where a click picks it.
+    const tip = new Popup({
+      closeButton: false,
+      closeOnClick: false,
+      className: 'wt-map-tip',
+      offset: 10,
+    });
+    map.on('mousemove', HITS, (e) => {
+      const hit = e.features?.[0];
+      if (!hit || this.lastState?.isDrawing) return;
+      this.hover(hit.layer.id === OVERVIEW ? hit.id : undefined);
+      map.getCanvas().style.cursor = hit.layer.id === START ? '' : 'pointer';
+      tip.setLngLat(e.lngLat).setText(String(hit.properties['tip'])).addTo(map);
+    });
+    map.on('mouseleave', HITS, () => {
+      this.hover(undefined);
+      map.getCanvas().style.cursor = this.lastState?.isDrawing
+        ? 'crosshair'
+        : '';
+      tip.remove();
+    });
+
+    // The climate and the day where the pointer is, for the panel's card.
+    let frame = 0;
+    map.on('mousemove', (e: MapMouseEvent) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => this.owner?.onHover(e.lngLat, map));
+    });
+    map.on('mouseout', () => {
+      cancelAnimationFrame(frame);
+      this.owner?.onLeave();
+    });
+    map.on('click', (e: MapMouseEvent) => this.click(e));
     map.on('dblclick', () => this.owner?.onDoubleClick());
     map.on('moveend', () => {
       // Moved off the setting's view (dragged, zoomed): say where to.
       if (!this.isAt(this.view)) this.onMove?.(this.viewNow());
+      // Tiles come into view; rain and wind merge into fewer marks zoomed out.
       if (this.lastState) this.sync(this.lastState);
     });
-    this.map = map;
-    mapOf.set(element, map);
     // The container keeps resizing while the page lays out (the day chart
     // appears under it a moment later); the map keeps its centre.
     const ro = new ResizeObserver(() => {
-      map.invalidateSize();
-      const { x: width, y: height } = map.getSize();
-      this.onResize?.({ width, height });
+      map.resize();
+      this.onResize?.({
+        width: element.clientWidth,
+        height: element.clientHeight,
+      });
     });
     ro.observe(element);
     this.cleanups.push(
       () => ro.disconnect(),
       () => cancelAnimationFrame(frame),
+      () => this.rest(),
     );
+  }
+
+  /** The map has work to do: busy until it comes to rest (`idle`). */
+  work(): void {
+    this.busy ??= working.beginAsync();
+  }
+
+  rest(): void {
+    if (this.busy) working.endAsync(this.busy);
+    this.busy = undefined;
+  }
+
+  /** A click: a night stop picks its day, another route is picked; anywhere
+   * else it's the planner's (a drawing's next point, a day on the route, a
+   * climate square to load). While drawing, every click is the drawing's. */
+  click(e: MapMouseEvent): void {
+    const s = this.lastState;
+    const hit = s?.isDrawing ? undefined : this.hit(e.point);
+    if (hit?.layer.id === OVERVIEW) {
+      this.owner?.pickRoute(String(hit.properties['id']));
+      return;
+    }
+    if (hit?.layer.id === NIGHTS || hit?.layer.id === RESTS) {
+      const ride = s?.rides[Number(hit.properties['ride'])];
+      const day = ride?.trip?.days[Number(hit.properties['n']) - 1];
+      if (day) this.owner?.pickDay(day);
+      return;
+    }
+    // Touch screens have no hover: work out what is under the tap first.
+    this.owner?.onHover(e.lngLat, this.map);
+    this.owner?.onClick(e.lngLat);
+  }
+
+  /** What answers the pointer at `point`: a stop, the start, another route. */
+  hit({ x, y }: { x: number; y: number }): MapGeoJSONFeature | undefined {
+    if (!this.isReady) return undefined;
+    return this.map.queryRenderedFeatures([x, y], { layers: HITS })[0];
+  }
+
+  /** Draw overview route `id` (or none) thicker, as under the pointer. */
+  hover(id: string | number | undefined): void {
+    if (id === this.hovered) return;
+    if (this.hovered !== undefined)
+      this.map.setFeatureState(
+        { source: 'overview', id: this.hovered },
+        { hover: false },
+      );
+    if (id !== undefined)
+      this.map.setFeatureState({ source: 'overview', id }, { hover: true });
+    this.hovered = id;
   }
 
   /** The tile ids in view. */
   tilesInView(): string[] {
-    const b = this.map!.getBounds();
+    const b = this.map.getBounds();
     return tilesIn([
-      [b.getSouth(), b.getWest()],
-      [b.getNorth(), b.getEast()],
+      [Math.max(-90, b.getSouth()), Math.max(-180, b.getWest())],
+      [Math.min(90, b.getNorth()), Math.min(180, b.getEast())],
     ]);
   }
 
@@ -341,164 +402,6 @@ class LeafletModifier extends Modifier<LeafletSignature> {
     return this.tilesInView().flatMap((id) => {
       const g = climate.tiles.get(id);
       return g ? [g] : [];
-    });
-  }
-
-  /** Replace a layer group with a freshly built one (`build` may leave it empty). */
-  replace(key: GroupLayer, build: (group: L.LayerGroup) => void): void {
-    this.layers[key]?.remove();
-    const group = L.layerGroup();
-    build(group);
-    this.layers[key] = group.addTo(this.map!);
-  }
-
-  /** Rebuild a layer group when any of `deps` differs from the last sync. */
-  layer(
-    key: GroupLayer,
-    deps: unknown[],
-    build: (group: L.LayerGroup) => void,
-  ): void {
-    if (this.changed(key, deps)) this.replace(key, build);
-  }
-
-  /** A click handler that does nothing while a route is being drawn. */
-  unlessDrawing(f: () => void): () => void {
-    return () => {
-      if (!this.owner?.planner.isDrawing) f();
-    };
-  }
-
-  /**
-   * Relief, water and names. Water and names come in world files that are
-   * fetched the first time their layer is on (never while it's off); the map
-   * redraws when they arrive.
-   */
-  /** Outline the squares with climate data that aren't loaded: a click loads one. */
-  syncSquares(s: MapState): void {
-    const atlas = this.owner?.atlas;
-    const header = atlas?.climate?.header;
-    this.layer('squares', [header, s.tiles, s.loading], (group) => {
-      if (!atlas || !header) return;
-      for (const id of header.tiles) {
-        if (atlas.tiles.has(id)) continue;
-        const square = L.rectangle(tileArea(id, header.tile), {
-          pane: 'squares',
-          interactive: false,
-          weight: 1,
-          // Dashed until a click starts loading it.
-          className: atlas.loading.has(id)
-            ? 'stroke-wt-accent [stroke-opacity:0.45] fill-wt-accent [fill-opacity:0.12]'
-            : 'stroke-wt-accent [stroke-opacity:0.45] [stroke-dasharray:4_4] fill-wt-accent [fill-opacity:0.04]',
-        }).addTo(group);
-        // Its path exists once the group is on the map.
-        square.on('add', () =>
-          square.getElement()?.setAttribute('data-tile', id),
-        );
-      }
-    });
-  }
-
-  syncDetails(s: MapState, grids: ClimateGrid[]): void {
-    const atlas = this.owner!.atlas;
-    const files = <K extends DetailKind>(kind: K) => {
-      const data = atlas.detail(kind);
-      if (!data) void atlas.loadDetail(kind);
-      return data ? [data] : [];
-    };
-
-    this.layer(
-      'relief',
-      [...grids, s.details.relief, s.reliefTiles],
-      (group) => {
-        if (!s.details.relief) return;
-        grids.forEach((g) => {
-          const [[south, west]] = g.area;
-          const id = `${south}_${west}`;
-          const relief = atlas.reliefTiles.get(id);
-          if (!relief) {
-            void atlas.loadRelief(id);
-            return;
-          }
-          // The terrain is the same in every climate: no week or metric in the key.
-          const r = cachedRaster(g, 'relief', () => reliefRaster(g, relief));
-          L.imageOverlay(r.url, r.bounds, {
-            pane: 'relief',
-            interactive: false,
-          }).addTo(group);
-        });
-      },
-    );
-
-    this.layer('water', [s.detailFiles, s.details.water], (group) => {
-      if (!s.details.water) return;
-      for (const w of files('water')) {
-        for (const lake of w.lakes) {
-          L.polygon(lake.map(lonLat), {
-            pane: 'water',
-            interactive: false,
-            stroke: false,
-            fillOpacity: 1,
-            className: 'fill-wt-sea',
-          }).addTo(group);
-        }
-        for (const river of w.rivers) {
-          L.polyline(river.map(lonLat), {
-            pane: 'water',
-            interactive: false,
-            weight: 1.2,
-            className: 'stroke-[#5f8db3]/85',
-          }).addTo(group);
-        }
-      }
-    });
-
-    // While drawing with snapping on, the network the clicks snap to.
-    this.layer('cyclenet', [s.detailFiles, s.showCycleNet], (group) => {
-      if (!s.showCycleNet) return;
-      const renderer = (this.netRenderer ??= L.canvas({ pane: 'water' }));
-      // Black outline, white inside, like a road on a map, so the routes
-      // stand apart from everything else: every outline first, then every
-      // fill, so junctions stay white.
-      const lines = files('cyclenet').flatMap((net) =>
-        net.lines.map((line) => line.map(lonLat)),
-      );
-      for (const [color, weight] of [
-        ['#17212b', 4],
-        ['#fff', 2],
-      ] as const) {
-        for (const line of lines) {
-          L.polyline(line, {
-            renderer,
-            interactive: false,
-            weight,
-            color,
-            opacity: 1,
-            lineCap: 'round',
-            lineJoin: 'round',
-          }).addTo(group);
-        }
-      }
-    });
-
-    // Only the capitals when zoomed out, so a wide view stays readable.
-    const zoom = this.map!.getZoom();
-    const deps = [s.detailFiles, s.cities, isCapitalsOnly(zoom)];
-    this.layer('labels', deps, (group) => {
-      if (s.cities === 'off') return;
-      for (const p of files('places')) {
-        for (const [name, lon, lat, isCapital, pop, rank] of p.places) {
-          if (!isPlaceShown(s.cities, zoom, pop, rank, isCapital === 1))
-            continue;
-          label(
-            name,
-            lat,
-            lon,
-            isCapital
-              ? `${PLACE} is-capital [&>span]:text-[11px] [&>span]:font-semibold`
-              : PLACE,
-          ).addTo(group);
-        }
-      }
     });
   }
 
@@ -514,177 +417,233 @@ class LeafletModifier extends Modifier<LeafletSignature> {
     return !same;
   }
 
-  /** What the map shows, as the `view` setting has it. */
-  viewNow(): string {
-    const c = this.map!.getCenter();
-    return formatView([this.map!.getZoom(), c.lat, c.lng]);
+  /** Feed source `id` the features `build` makes, when any of `deps`
+   * differs from the last sync. */
+  feed(id: SourceId, deps: unknown[], build: () => Feature[]): void {
+    if (!this.changed(id, deps)) return;
+    const features = build();
+    this.data.set(id, features);
+    this.work();
+    void this.map
+      .getSource<GeoJSONSource>(id)!
+      .setData({ type: 'FeatureCollection', features });
   }
 
-  /** Whether the map shows `view`, to the pixel (Leaflet keeps its position
-   * in whole pixels, so a view read back can differ in the last decimals). */
+  /** Show or hide layer `id`. */
+  show(id: string, isShown: boolean): void {
+    if (this.changed(`shown:${id}`, isShown))
+      this.map.setLayoutProperty(
+        id,
+        'visibility',
+        isShown ? 'visible' : 'none',
+      );
+  }
+
+  /**
+   * Keep a picture layer per raster `build` makes (keyed `kind:tile`), under
+   * layer `below`, when any of `deps` differs from the last sync: new and
+   * changed ones (re)added, the rest removed. The map takes the canvas
+   * itself: no image to encode, and nothing to fetch.
+   */
+  showPictures(
+    kind: string,
+    below: string,
+    deps: unknown[],
+    build: () => [tile: string, raster: Raster][],
+  ): void {
+    if (!this.changed(kind, deps)) return;
+    this.work();
+    const map = this.map;
+    const wanted = new Map(build().map(([t, r]) => [`${kind}:${t}`, r]));
+    for (const [id, canvas] of this.pictures) {
+      if (!id.startsWith(`${kind}:`)) continue;
+      if (wanted.get(id)?.canvas === canvas) continue;
+      map.removeLayer(id);
+      map.removeSource(id);
+      this.pictures.delete(id);
+    }
+    for (const [id, r] of wanted) {
+      if (this.pictures.has(id)) continue;
+      const [[south, west], [north, east]] = r.bounds;
+      const coordinates: [
+        [number, number],
+        [number, number],
+        [number, number],
+        [number, number],
+      ] = [
+        [west, north],
+        [east, north],
+        [east, south],
+        [west, south],
+      ];
+      map.addSource(id, {
+        type: 'canvas',
+        canvas: r.canvas,
+        coordinates,
+        animate: false,
+      });
+      map.addLayer(
+        {
+          id,
+          type: 'raster',
+          source: id,
+          paint: { 'raster-fade-duration': 0 },
+        },
+        below,
+      );
+      this.pictures.set(id, r.canvas);
+    }
+  }
+
+  /** What the map shows, as the `view` setting has it. */
+  viewNow(): string {
+    const c = this.map.getCenter();
+    return formatView([this.map.getZoom(), c.lat, c.lng]);
+  }
+
+  /** Whether the map shows `view`: the same zoom (to its 2 decimals) and
+   * centre, to the pixel. */
   isAt(view: string): boolean {
     const v = parseView(view);
     if (!v) return true;
-    const map = this.map!;
+    const map = this.map;
     const [zoom, lat, lon] = v;
-    const off = map
-      .project(map.getCenter())
-      .distanceTo(map.project([lat, lon]));
-    return map.getZoom() === zoom && off < 1;
+    const a = map.project(map.getCenter());
+    const b = map.project([lon, lat]);
+    return (
+      Math.abs(map.getZoom() - zoom) < 0.005 &&
+      Math.hypot(a.x - b.x, a.y - b.y) < 1
+    );
   }
 
   /** Jump to `view`. A jump, not a glide: it lands at once, exactly where
    * the setting says, so nothing is left in between to report or interrupt. */
   goTo(view: string) {
     const [zoom, lat, lon] = parseView(view)!;
-    this.map!.setView([lat, lon], zoom, { animate: false });
+    this.work();
+    this.map.jumpTo({ center: [lon, lat], zoom });
   }
 
-  /** Cells per rain dot (or emoji), so they are at least `px` apart at the current zoom. */
-  rainBlock(step: number, px: number): number {
-    const pxPerDeg = (256 * 2 ** (this.map?.getZoom() ?? 5)) / 360;
+  /** Cells per rain dot (or emoji, or arrow), so they are at least `px`
+   * apart at the current zoom. */
+  block(step: number, px: number): number {
+    const pxPerDeg = (512 * 2 ** this.map.getZoom()) / 360;
     return Math.max(1, Math.ceil(px / (step * pxPerDeg)));
   }
 
   sync(s: MapState) {
     this.lastState = s;
-    const map = this.map!;
+    if (!this.isReady) return;
     const atlas = this.owner!.atlas;
     const countries = atlas.countries;
 
     // The countries are also the land itself, so they always load; the
     // Borders toggle only shows or hides their outlines.
-    if (countries && this.changed('countries', countries)) {
-      this.layers.land?.remove();
-      this.layers.land = L.geoJSON(countries, {
-        pane: 'land',
-        interactive: false,
-        style: { stroke: false, fillOpacity: 1, className: 'fill-wt-land' },
-      }).addTo(map);
-    }
-    this.layer('borders', [countries, s.details.borders], (group) => {
-      if (!countries || !s.details.borders) return;
-      L.geoJSON(countries, {
-        pane: 'borders',
-        interactive: false,
-        style: { weight: 0.8, fill: false, className: 'stroke-wt-border/55' },
-      }).addTo(group);
-    });
+    this.feed('land', [countries], () => countries?.features ?? []);
+    this.show('borders', s.details.borders);
+
     // The loaded tiles in view: grids differ per climate, so a switch
     // redraws everything that depends on them.
     const grids = this.grids();
+    const tile = (g: ClimateGrid) => `${g.area[0][0]}_${g.area[0][1]}`;
+    this.showPictures(
+      'temp',
+      TEMP_TOP,
+      [s.week, s.tempMetric, s.showTemp, ...grids],
+      () =>
+        s.showTemp
+          ? grids.map((g) => [
+              tile(g),
+              cachedRaster(g, `temp/${s.week}/${s.tempMetric}`, () =>
+                temperatureRaster(g, s.phase, s.tempMetric),
+              ),
+            ])
+          : [],
+    );
     this.syncDetails(s, grids);
     this.syncSquares(s);
 
-    this.layer(
-      'temp',
-      [s.week, s.tempMetric, s.showTemp, ...grids],
-      (group) => {
-        if (!s.showTemp) return;
-        for (const g of grids) {
-          const r = cachedRaster(g, `temp/${s.week}/${s.tempMetric}`, () =>
-            temperatureRaster(g, s.phase, s.tempMetric),
-          );
-          L.imageOverlay(r.url, r.bounds, {
-            pane: 'climate',
-            interactive: false,
-          }).addTo(group);
-        }
-      },
-    );
     const isEmoji = s.rainMetric === 'days';
-    const block = this.rainBlock(grids[0]?.step ?? 0.25, isEmoji ? 30 : 9);
-    this.layer(
-      'rain',
-      [s.week, s.rainMetric, s.rainThreshold, s.showRain, block, ...grids],
-      (group) => {
-        if (!s.showRain) return;
-        if (isEmoji) {
-          const marks = grids.flatMap((g) =>
-            rainMarks(g, s.phase, s.rainThreshold, block),
-          );
-          new EmojiLayer(marks).addTo(group);
-          return;
-        }
-        const renderer = (this.rainRenderer ??= L.canvas({
-          pane: 'rain',
-          padding: 0.3,
-        }));
-        for (const g of grids) {
-          for (const d of rainDots(
-            g,
-            s.phase,
-            s.rainMetric,
-            s.rainThreshold,
-            block,
-          )) {
-            L.circle(latLng(d), {
-              radius: d.radius,
-              renderer,
-              interactive: false,
-              color: '#ffffff',
-              opacity: 0.5,
-              weight: 0.8,
-              fillColor: '#112f6e',
-              fillOpacity: 0.6,
-            }).addTo(group);
-          }
-        }
-      },
+    const step = grids[0]?.step ?? 0.25;
+    const block = this.block(step, isEmoji ? 30 : 9);
+    const rain = [
+      s.week,
+      s.rainMetric,
+      s.rainThreshold,
+      s.showRain,
+      block,
+      ...grids,
+    ];
+    this.feed('rainMarks', rain, () =>
+      s.showRain && isEmoji
+        ? grids
+            .flatMap((g) => rainMarks(g, s.phase, s.rainThreshold, block))
+            .map((m) =>
+              point(m, { icon: imageId.rain(m.tier.px, m.tier.emoji) }),
+            )
+        : [],
+    );
+    this.feed('rainDots', rain, () =>
+      s.showRain && !isEmoji
+        ? grids
+            .flatMap((g) =>
+              rainDots(g, s.phase, s.rainMetric, s.rainThreshold, block),
+            )
+            .map((d) =>
+              point(d, {
+                // Its radius in pixels at zoom 0, from metres there.
+                px0:
+                  (d.radius * 512) /
+                  (EARTH * Math.cos((d.lat * Math.PI) / 180)),
+              }),
+            )
+        : [],
     );
 
-    if (grids.length) {
-      const block = this.rainBlock(grids[0]!.step, WIND_SPACING);
-      this.layer('wind', [s.week, s.showWind, block, ...grids], (group) => {
-        if (!s.showWind) return;
-        new WindLayer(
-          grids.flatMap((g) => windArrows(g, s.phase, block)),
-        ).addTo(group);
-      });
-    }
+    const windBlock = this.block(step, WIND_SPACING);
+    this.feed('wind', [s.week, s.showWind, windBlock, ...grids], () =>
+      s.showWind
+        ? grids
+            .flatMap((g) => windArrows(g, s.phase, windBlock))
+            // Calm, or from a different side every day: no wind to point at.
+            .filter((a) => a.speed * 3.6 >= CALM_KMH && a.steadiness >= STEADY)
+            .map((a) =>
+              point(a, {
+                icon: imageId.arrow(windColor(a.speed * 3.6)),
+                // Where it blows, degrees clockwise from north.
+                rotate: (Math.atan2(a.u, a.v) * 180) / Math.PI,
+              }),
+            )
+        : [],
+    );
 
-    // Every other route, dashed: the presets and your own routes. Click one to pick it. The Routes toggle hides them (the
-    // selected route always shows).
+    // Every other route, dashed: the presets and your own routes. Click one
+    // to pick it. The Routes toggle hides them (the selected route always
+    // shows).
     const selected = s.rides.map((r) => r.route?.id).join(' ');
-    this.layer(
+    this.feed(
       'overview',
       [selected, atlas.overview.length, s.ownRoutes, s.details.routes],
-      (group) => {
-        if (!s.details.routes) return;
+      () => {
+        if (!s.details.routes) return [];
         const names = new Map(atlas.presets.map((r) => [r.id, r.name]));
         const others = [
           ...atlas.overview.map((r) => ({
             id: r.id,
             name: names.get(r.id) ?? r.id,
             color: r.color,
-            line: r.lat.map((lat, i) => [lat, r.lon[i]!] as [number, number]),
+            line: r.lat.map((lat, i) => [r.lon[i]!, lat] as [number, number]),
           })),
           ...s.ownRoutes.map((r) => ({
             id: r.id,
             name: r.name,
             color: r.color,
-            line: r.points.map(latLng),
+            line: r.points.map(lonLat),
           })),
         ];
-        for (const r of others) {
-          if (s.rides.some((x) => x.route?.id === r.id)) continue;
-          L.polyline(r.line, {
-            pane: 'overview',
-            color: r.color,
-            weight: 2.5,
-            opacity: 0.75,
-            dashArray: '6 5',
-            className: 'cursor-pointer hover:stroke-4 hover:[stroke-opacity:1]',
-          })
-            .bindTooltip(r.name, STICKY_TIP)
-            .on(
-              'click',
-              this.unlessDrawing(
-                () => void this.owner?.planner.selectRoute(r.id),
-              ),
-            )
-            .addTo(group);
-        }
+        return others
+          .filter((r) => !s.rides.some((x) => x.route?.id === r.id))
+          .map((r) => line(r.line, { id: r.id, color: r.color, tip: r.name }));
       },
     );
 
@@ -692,282 +651,250 @@ class LeafletModifier extends Modifier<LeafletSignature> {
     // further, that's the new line (its trip follows the drawing).
     const routes = s.rides.map((r) => r.route);
     const colors = s.rides.map((r) => r.color);
-    this.layer('routes', [...routes, ...colors], (group) => {
-      for (const r of [...s.rides].reverse()) {
-        if (!r.route) continue;
-        const latlngs = r.route.points.map(latLng);
-        L.polyline(latlngs, {
-          color: '#fff',
-          weight: 7,
-          opacity: 0.9,
-          interactive: false,
-        }).addTo(group);
-        L.polyline(latlngs, {
-          color: r.color,
-          weight: ROUTE_WEIGHT,
-          interactive: false,
-        }).addTo(group);
-      }
-    });
+    this.feed('routes', [...routes, ...colors], () =>
+      s.rides.flatMap((r, i) =>
+        r.route
+          ? [
+              line(r.route.points.map(lonLat), {
+                color: r.color,
+                order: s.rides.length - i,
+              }),
+            ]
+          : [],
+      ),
+    );
+
     // Every route's start and night stops, and its selected day's stretch.
     const trips = s.rides.map((r) => r.trip);
-    this.layer('stops', [...trips, s.highlightedDay], (group) => {
-      // A circle for a night, a triangle where a rest day follows (two
-      // nights there); the same size either way.
-      const stop = (d: TripDay, isHi: boolean, hasRestNext: boolean) => {
-        const ring = isHi ? ROUTE_ACCENT : STOP_RING;
-        const weight = 2;
-        const glow = STOP_HALO;
-        const fill = tempSwatch(d.weather.high, '#888');
-        const m = hasRestNext
-          ? L.marker(latLng(d.sleep), {
-              pane: 'stops',
-              keyboard: false,
-              icon: L.divIcon({
-                className: '',
-                iconSize: [14, 13],
-                iconAnchor: [7, 8],
-                html: `<svg width="14" height="13" viewBox="0 0 14 13" class="${glow} overflow-visible"><polygon points="7,1.5 13,11.5 1,11.5" style="fill:${fill};stroke:${ring};stroke-width:${weight};stroke-linejoin:round" /></svg>`,
-              }),
-            })
-          : L.circleMarker(latLng(d.sleep), {
-              pane: 'stops',
-              radius: STOP_RADIUS,
-              color: ring,
-              weight,
-              className: glow,
-              fillColor: fill,
-              fillOpacity: 1,
-            });
-        m.bindTooltip(
-          `Night ${d.n} · ${fmtShortDate(d.date)}${hasRestNext ? ' · rest day next' : ''}`,
-          { direction: 'top', offset: [0, -4] },
-        );
-        m.on('click', () => this.owner?.planner.highlightDay(d));
-        m.addTo(group);
-      };
-      for (const { trip, route } of s.rides) {
-        if (!trip || !route) continue;
-        L.circleMarker(latLng(route.points[0]!), {
-          pane: 'stops',
-          radius: STOP_RADIUS,
-          color: '#fff',
-          weight: 2,
-          fillColor: '#111',
-          fillOpacity: 1,
-        })
-          .bindTooltip('Start', { direction: 'top' })
-          .addTo(group);
+    const hi = s.highlightedDay ?? 0;
+    this.feed('stops', [...trips, hi], () =>
+      s.rides.flatMap(({ trip, route }, ride) => {
+        if (!trip || !route) return [];
+        const stops: Feature[] = [
+          point(route.points[0]!, { kind: 'start', tip: 'Start' }),
+        ];
         for (const d of trip.days) {
           if (d.isRest) continue;
           // The rest days that follow are spent at this stop too (days are
           // numbered from 1, so trip.days[n] is the next one).
           let lastHere = d.n;
           while (trip.days[lastHere]?.isRest) lastHere++;
-          const hi = s.highlightedDay ?? 0;
-          stop(d, hi >= d.n && hi <= lastHere, lastHere > d.n);
+          const ring = hi >= d.n && hi <= lastHere ? ROUTE_ACCENT : STOP_RING;
+          const fill = tempSwatch(d.weather.high, '#888');
+          const hasRestNext = lastHere > d.n;
+          stops.push(
+            point(d.sleep, {
+              kind: hasRestNext ? 'rest' : 'night',
+              ride,
+              n: d.n,
+              fill,
+              ring,
+              icon: imageId.triangle(fill, ring),
+              tip: `Night ${d.n} · ${fmtShortDate(d.date)}${hasRestNext ? ' · rest day next' : ''}`,
+            }),
+          );
         }
-      }
-      if (!s.highlightedDay) return;
-      for (const r of s.rides) {
-        const d = r.trip?.days.find((x) => x.n === s.highlightedDay);
-        if (!r.route || !d || d.isRest) continue;
+        return stops;
+      }),
+    );
+    this.feed('stretch', [...trips, hi], () =>
+      s.rides.flatMap((r) => {
+        const d = r.trip?.days.find((x) => x.n === hi);
+        if (!r.route || !d || d.isRest) return [];
         const seg = r.route.points.filter(
           (p) => p.km >= d.fromKm && p.km <= d.toKm,
         );
         const a = pointAt(r.route.points, d.fromKm);
         const b = pointAt(r.route.points, d.toKm);
-        L.polyline([latLng(a), ...seg.map(latLng), latLng(b)], {
-          color: ROUTE_ACCENT,
-          weight: ROUTE_WEIGHT,
-          interactive: false,
-        }).addTo(group);
-      }
-    });
+        return [line([a, ...seg, b].map(lonLat), {})];
+      }),
+    );
 
     // Where the rider is as each month (or week) begins, over that night's
     // stop, on every route.
-    this.layer('dates', [...trips, s.dates], (group) => {
-      for (const trip of trips) {
-        if (!trip) continue;
-        for (const { day, label: text } of milestones(trip, s.dates)) {
-          label(text, day.sleep.lat, day.sleep.lon, STOP_DATE).addTo(group);
-        }
-      }
-    });
+    this.feed('dates', [...trips, s.dates], () =>
+      trips.flatMap((trip) =>
+        trip
+          ? milestones(trip, s.dates).map(({ day, label }) =>
+              point(day.sleep, { icon: imageId.date(label), text: label }),
+            )
+          : [],
+      ),
+    );
 
     // A double-click zooms in, except while drawing: there it finishes the route.
     if (this.changed('drawing', s.isDrawing)) {
-      if (s.isDrawing) map.doubleClickZoom.disable();
-      else map.doubleClickZoom.enable();
-      map.getContainer().style.cursor = s.isDrawing ? 'crosshair' : '';
+      if (s.isDrawing) this.map.doubleClickZoom.disable();
+      else this.map.doubleClickZoom.enable();
+      this.map.getCanvas().style.cursor = s.isDrawing ? 'crosshair' : '';
     }
     // While drawing: the clicks as a thin dashed sketch, the route made from
     // them (matched to the cycle routes, or straight) over it. A route drawn
     // further is the selected route already, so it isn't drawn twice.
-    this.layer('drawn', [s.drawn, s.sketch.length, s.isRedrawing], (group) => {
-      if (!s.isDrawing || !s.sketch.length) return;
-      L.polyline(s.sketch.map(latLng), {
-        color: '#5d6b78',
-        weight: 1.5,
-        dashArray: '3 5',
-        interactive: false,
-      }).addTo(group);
-      for (const p of s.sketch) {
-        L.circleMarker(latLng(p), {
-          radius: 3,
-          color: '#fff',
-          weight: 1,
-          fillColor: '#5d6b78',
-          fillOpacity: 1,
-          interactive: false,
-        }).addTo(group);
-      }
-      if (s.isRedrawing) return;
-      L.polyline(s.drawn.map(latLng), {
-        color: OWN_COLOR,
-        weight: 4,
-        opacity: 0.9,
-        lineCap: 'round',
-        lineJoin: 'round',
-        interactive: false,
-      }).addTo(group);
+    this.feed('sketch', [s.sketch.length, s.isDrawing], () =>
+      s.isDrawing && s.sketch.length
+        ? [line(s.sketch.map(lonLat), {}), ...s.sketch.map((p) => point(p, {}))]
+        : [],
+    );
+    this.feed('drawn', [s.drawn, s.isDrawing, s.isRedrawing], () =>
+      s.isDrawing && !s.isRedrawing && s.drawn.length
+        ? [line(s.drawn.map(lonLat), { color: OWN_COLOR })]
+        : [],
+    );
+  }
+
+  /** Outline the squares with climate data that aren't loaded: a click loads one. */
+  syncSquares(s: MapState): void {
+    const atlas = this.owner!.atlas;
+    const header = atlas.climate?.header;
+    this.feed('squares', [header, s.tiles, s.loading], () => {
+      if (!header) return [];
+      return header.tiles
+        .filter((id) => !atlas.tiles.has(id))
+        .map((id) => {
+          const [[south, west], [north, east]] = tileArea(id, header.tile);
+          return {
+            type: 'Feature',
+            properties: { tile: id, isLoading: atlas.loading.has(id) },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [west, south],
+                  [east, south],
+                  [east, north],
+                  [west, north],
+                  [west, south],
+                ],
+              ],
+            },
+          };
+        });
+    });
+  }
+
+  /**
+   * Relief, water, the cycle network and names. Water and names come in
+   * world files that are fetched the first time their layer is on (never
+   * while it's off); the map redraws when they arrive.
+   */
+  syncDetails(s: MapState, grids: ClimateGrid[]): void {
+    const atlas = this.owner!.atlas;
+    const files = <K extends DetailKind>(kind: K) => {
+      const data = atlas.detail(kind);
+      if (!data) void atlas.loadDetail(kind);
+      return data ? [data] : [];
+    };
+
+    this.showPictures(
+      'relief',
+      RELIEF_TOP,
+      [...grids, s.details.relief, s.reliefTiles],
+      () => {
+        if (!s.details.relief) return [];
+        return grids.flatMap((g): [string, Raster][] => {
+          const [[south, west]] = g.area;
+          const id = `${south}_${west}`;
+          const relief = atlas.reliefTiles.get(id);
+          if (!relief) {
+            void atlas.loadRelief(id);
+            return [];
+          }
+          // The terrain is the same in every climate: no week or metric in the key.
+          return [
+            [id, cachedRaster(g, 'relief', () => reliefRaster(g, relief))],
+          ];
+        });
+      },
+    );
+
+    const water = s.details.water ? files('water') : [];
+    this.feed('lakes', [s.detailFiles, s.details.water], () =>
+      water.flatMap((w) => w.lakes.map((ring) => polygon(ring))),
+    );
+    this.feed('rivers', [s.detailFiles, s.details.water], () =>
+      water.flatMap((w) => w.rivers.map((river) => line(river, {}))),
+    );
+
+    // While drawing with snapping on, the network the clicks snap to.
+    this.feed('cyclenet', [s.detailFiles, s.showCycleNet], () =>
+      s.showCycleNet
+        ? files('cyclenet').flatMap((net) => net.lines.map((l) => line(l, {})))
+        : [],
+    );
+
+    // Only the capitals when zoomed out, so a wide view stays readable.
+    const zoom = this.map.getZoom();
+    this.feed('places', [s.detailFiles, s.cities, isCapitalsOnly(zoom)], () => {
+      if (s.cities === 'off') return [];
+      return files('places').flatMap((p) =>
+        p.places
+          .filter(([, , , isCapital, pop, rank]) =>
+            isPlaceShown(s.cities, zoom, pop, rank, isCapital === 1),
+          )
+          .map(([name, lon, lat, isCapital]) =>
+            point(
+              { lat, lon },
+              {
+                name,
+                isCapital: isCapital === 1,
+                icon: imageId.place(isCapital === 1, name),
+              },
+            ),
+          ),
+      );
     });
   }
 }
 
-/**
- * Rainy-day emoji drawn into map tiles: text on a canvas, so thousands of them
- * stay cheap, at the same size in pixels at every zoom.
- */
-class EmojiLayer extends L.GridLayer {
-  constructor(readonly marks: RainMark[]) {
-    super({ pane: 'rain', updateWhenZooming: false });
-  }
-
-  createTile(coords: L.Coords): HTMLCanvasElement {
-    const size = this.getTileSize();
-    const tile = document.createElement('canvas');
-    const ratio = window.devicePixelRatio || 1;
-    tile.width = size.x * ratio;
-    tile.height = size.y * ratio;
-    const ctx = tile.getContext('2d')!;
-    ctx.scale(ratio, ratio);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    // Clouds are white and grey: a soft shadow keeps them apart from pale land.
-    ctx.shadowColor = 'rgb(0 0 0 / 0.45)';
-    ctx.shadowBlur = 3;
-    const map = this._map;
-    const origin = coords.scaleBy(size);
-    // Emoji near the edge spill into the next tile: draw those too.
-    const margin = 16;
-    for (const m of this.marks) {
-      const p = map.project([m.lat, m.lon], coords.z).subtract(origin);
-      if (
-        p.x < -margin ||
-        p.y < -margin ||
-        p.x > size.x + margin ||
-        p.y > size.y + margin
-      )
-        continue;
-      ctx.font = `${m.tier.px}px sans-serif`;
-      ctx.fillText(m.tier.emoji, p.x, p.y);
-    }
-    return tile;
-  }
-}
-
-/** Pixels between wind arrows. */
-const WIND_SPACING = 44;
-
-/** An arrow's length and its head, px: the same for every wind; its colour is the strength. */
-const ARROW = 11;
-const HEAD = 6;
-
-/**
- * The windiest riding hour's wind as arrows, pointing where it blows and
- * coloured by its speed (windColor), drawn into map tiles like the rain emoji, at the same size in pixels at
- * every zoom.
- */
-class WindLayer extends L.GridLayer {
-  constructor(readonly arrows: WindArrow[]) {
-    super({ pane: 'wind', updateWhenZooming: false });
-  }
-
-  createTile(coords: L.Coords): HTMLCanvasElement {
-    const size = this.getTileSize();
-    const tile = document.createElement('canvas');
-    const ratio = window.devicePixelRatio || 1;
-    tile.width = size.x * ratio;
-    tile.height = size.y * ratio;
-    const ctx = tile.getContext('2d')!;
-    ctx.scale(ratio, ratio);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const map = this._map;
-    const origin = coords.scaleBy(size);
-    const margin = 20;
-    for (const a of this.arrows) {
-      const steady = Math.hypot(a.u, a.v);
-      // Calm, or from a different side every day: no wind to point at.
-      if (!(a.speed * 3.6 >= CALM_KMH) || !(a.steadiness >= STEADY)) continue;
-      const p = map.project([a.lat, a.lon], coords.z).subtract(origin);
-      if (
-        p.x < -margin ||
-        p.y < -margin ||
-        p.x > size.x + margin ||
-        p.y > size.y + margin
-      )
-        continue;
-      // Screen y grows southwards; the arrow is centred on its point.
-      const dx = a.u / steady;
-      const dy = -a.v / steady;
-      const tip = [p.x + (dx * ARROW) / 2, p.y + (dy * ARROW) / 2] as const;
-      ctx.beginPath();
-      ctx.moveTo(p.x - (dx * ARROW) / 2, p.y - (dy * ARROW) / 2);
-      ctx.lineTo(...tip);
-      ctx.moveTo(
-        tip[0] - HEAD * (dx - dy * 0.6),
-        tip[1] - HEAD * (dy + dx * 0.6),
-      );
-      ctx.lineTo(...tip);
-      ctx.lineTo(
-        tip[0] - HEAD * (dx + dy * 0.6),
-        tip[1] - HEAD * (dy - dx * 0.6),
-      );
-      // A dark edge keeps the colour readable on the light ones.
-      ctx.strokeStyle = 'rgb(0 0 0 / 0.6)';
-      ctx.lineWidth = 5.5;
-      ctx.stroke();
-      ctx.strokeStyle = windColor(a.speed * 3.6);
-      ctx.lineWidth = 3.25;
-      ctx.stroke();
-    }
-    return tile;
-  }
-}
-
-/** A [lon, lat] pair from the data files as Leaflet's [lat, lng]. */
-const lonLat = ([lon, lat]: [number, number]): [number, number] => [lat, lon];
-
-/** A map label: the name as text (never HTML), in the labels pane. */
-function label(name: string, lat: number, lon: number, className: string) {
-  const html = document.createElement('span');
-  html.textContent = name;
-  return L.marker([lat, lon], {
-    pane: 'labels',
-    interactive: false,
-    keyboard: false,
-    icon: L.divIcon({ className, html, iconSize: [0, 0] }),
-  });
-}
-
-/** A point as Leaflet's [lat, lng]. */
-const latLng = (p: { lat: number; lon: number }): [number, number] => [
-  p.lat,
+/** A point of ours as GeoJSON's [lon, lat]. */
+const lonLat = (p: { lat: number; lon: number }): [number, number] => [
   p.lon,
+  p.lat,
 ];
+
+function point(
+  p: { lat: number; lon: number },
+  properties: Record<string, unknown>,
+): Feature {
+  return {
+    type: 'Feature',
+    properties,
+    geometry: { type: 'Point', coordinates: lonLat(p) },
+  };
+}
+
+function line(
+  coordinates: [number, number][],
+  properties: Record<string, unknown>,
+): Feature {
+  return {
+    type: 'Feature',
+    properties,
+    geometry: { type: 'LineString', coordinates },
+  };
+}
+
+function polygon(ring: [number, number][]): Feature {
+  return {
+    type: 'Feature',
+    properties: {},
+    geometry: { type: 'Polygon', coordinates: [ring] },
+  };
+}
+
+/** Whether `p` is in the map's view, with a tenth of it to spare around. */
+function isNear(map: GlMap, p: { lat: number; lon: number }): boolean {
+  const b = map.getBounds();
+  const dLat = (b.getNorth() - b.getSouth()) * 0.1;
+  const dLon = (b.getEast() - b.getWest()) * 0.1;
+  return (
+    p.lat >= b.getSouth() - dLat &&
+    p.lat <= b.getNorth() + dLat &&
+    p.lon >= b.getWest() - dLon &&
+    p.lon <= b.getEast() + dLon
+  );
+}
 
 interface WheelMapSignature {
   Element: HTMLDivElement;
@@ -1013,11 +940,11 @@ export default class WheelMap extends Component<WheelMapSignature> {
     };
   }
 
-  onHover = (latlng: L.LatLng, map: L.Map) => {
+  onHover = (lngLat: LngLat, map: GlMap) => {
     const grid = this.atlas.climate;
     if (!grid) return;
-    const lat = latlng.lat;
-    const lon = latlng.lng;
+    const lat = lngLat.lat;
+    const lon = lngLat.lng;
     const climate = grid.covers(lat, lon)
       ? grid.at(
           this.planner.weekSlot.phase,
@@ -1029,14 +956,13 @@ export default class WheelMap extends Component<WheelMapSignature> {
     let onRoute: NonNullable<PlannerService['hover']>['onRoute'];
     if (!this.planner.isDrawing) {
       // Nearest point of a selected route within ~14 px of the pointer.
-      const cursor = map.latLngToContainerPoint(latlng);
-      const bounds = map.getBounds().pad(0.1);
+      const cursor = map.project(lngLat);
       let best = 14 * 14;
       let near: { ride: Ride; km: number } | undefined;
       for (const ride of this.planner.rides) {
         for (const p of ride.route?.points ?? []) {
-          if (!bounds.contains(latLng(p))) continue;
-          const pt = map.latLngToContainerPoint(latLng(p));
+          if (!isNear(map, p)) continue;
+          const pt = map.project([p.lon, p.lat]);
           const d = (pt.x - cursor.x) ** 2 + (pt.y - cursor.y) ** 2;
           if (d < best) {
             best = d;
@@ -1085,9 +1011,9 @@ export default class WheelMap extends Component<WheelMapSignature> {
     this.planner.hover = undefined;
   };
 
-  onClick = (latlng: L.LatLng) => {
+  onClick = (lngLat: LngLat) => {
     if (this.planner.isDrawing) {
-      this.planner.addDrawnPoint(latlng.lat, latlng.lng);
+      this.planner.addDrawnPoint(lngLat.lat, lngLat.lng);
       return;
     }
     const day = this.planner.hover?.onRoute?.day;
@@ -1096,9 +1022,19 @@ export default class WheelMap extends Component<WheelMapSignature> {
       return;
     }
     const header = this.atlas.climate?.header;
-    const id = header && tileId(latlng.lat, latlng.lng, header.tile);
+    const id = header && tileId(lngLat.lat, lngLat.lng, header.tile);
     if (id && header.tiles.includes(id) && !this.atlas.tiles.has(id))
       void this.atlas.pick(id);
+  };
+
+  /** Another route clicked on the map: pick it. */
+  pickRoute = (id: string) => {
+    void this.planner.selectRoute(id);
+  };
+
+  /** A night stop clicked: its day. */
+  pickDay = (day: TripDay) => {
+    this.planner.highlightDay(day);
   };
 
   onDoubleClick = () => {
@@ -1112,13 +1048,11 @@ export default class WheelMap extends Component<WheelMapSignature> {
   }
 
   <template>
-    {{! Leaflet's own elements: tooltips in the app's type, a shorter
-        attribution on phones, the relief multiplied onto the colours, and no
-        zoom animation for those who'd rather not. }}
+    {{! A shorter attribution on phones. }}
     <div
-      class="h-full w-full bg-wt-sea font-body [&_.leaflet-relief-pane]:mix-blend-multiply [&_.leaflet-tooltip]:text-[12px] max-desktop:[&_.leaflet-control-attribution]:text-[9px] max-desktop:[&_.leaflet-control-attribution]:leading-[1.3] motion-reduce:[&.leaflet-zoom-anim_.leaflet-zoom-animated]:transition-none!"
+      class="h-full w-full bg-wt-sea font-body max-desktop:[&_.maplibregl-ctrl-attrib]:text-[9px] max-desktop:[&_.maplibregl-ctrl-attrib]:leading-[1.3] [&_.maplibregl-popup]:pointer-events-none [&_.maplibregl-popup-content]:px-2 [&_.maplibregl-popup-content]:py-1 [&_.maplibregl-popup-content]:text-xs [&_.maplibregl-popup-content]:text-wt-ink"
       aria-label="Map of the climate around {{this.weekLabel}} and routes"
-      {{LeafletModifier
+      {{MapModifier
         map=this
         state=this.state
         onMove=this.moved

@@ -12,6 +12,7 @@
       "ember-source/types",
       "@embroider/core/virtual",
       "vite/client",
+      "geojson",
       "@glint/ember-tsc/types"
     ]
   }

@@ -17,8 +17,9 @@ const NerdAbout: TOC<object> = <template>
     <h3>How it's built</h3>
     <dl class={{helpDefs}}>
       <div><dt>The app</dt><dd>Ember with Vite and Embroider, TypeScript in .gts
-          files, Leaflet for the map, Tailwind and Frontile for the interface.
-          It runs entirely in the browser; Netlify serves the built files.</dd></div>
+          files, MapLibre GL for the map, Tailwind and Frontile for the
+          interface. It runs entirely in the browser; Netlify serves the built
+          files.</dd></div>
       <div><dt>The data</dt><dd>A Python pipeline (xarray, numpy) that downloads
           the sources once, then builds every file the app loads, offline. Each
           step rebuilds only when its inputs or its code changed.</dd></div>
